@@ -59,7 +59,7 @@ private let mixed = [w(1), w(2, min: true), w(3, hid: true), w(4, cur: false)]
     let r = buildList(windows: [a, b], windowlessApps: [], options: .init(scope: .currentSpaceVisible, includeFullscreen: false))
     #expect(r.map(\.windowID) == [1, nil])
     #expect(r[1].pid == 2)
-    #expect(r[1].statusLabel == "一覧の範囲外")
+    #expect(r[1].statusLabel == "最小化")
 }
 
 @Test func outOfScopeAppRowOncePerAppAndHiddenLabel() {
@@ -83,4 +83,33 @@ private let mixed = [w(1), w(2, min: true), w(3, hid: true), w(4, cur: false)]
     let b = WindowItem(windowID: 2, pid: 2, appName: "B", title: "b", isMinimized: true)
     let r = buildList(windows: [b], windowlessApps: [appOnly], options: o)
     #expect(r.map(\.pid) == [2])
+}
+
+// 範囲外のアプリ行は、ウィンドウが全部同じ理由で範囲外ならその理由を表示する
+private func outOfScopeLabel(_ windows: [WindowItem]) -> String? {
+    let r = buildList(windows: windows, windowlessApps: [], options: .init(scope: .currentSpaceVisible, includeFullscreen: false))
+    return r.first { $0.windowID == nil }?.statusLabel
+}
+
+@Test func outOfScopeLabelOtherDesktop() {
+    let a = WindowItem(windowID: 1, pid: 2, appName: "B", title: "", isOnCurrentSpace: false)
+    let b = WindowItem(windowID: 2, pid: 2, appName: "B", title: "", isOnCurrentSpace: false)
+    #expect(outOfScopeLabel([a, b]) == "別デスクトップ")
+}
+
+@Test func outOfScopeLabelFullscreen() {
+    let a = WindowItem(windowID: 1, pid: 2, appName: "B", title: "", isOnCurrentSpace: false, isFullscreen: true)
+    #expect(outOfScopeLabel([a]) == "フルスクリーン")
+}
+
+@Test func outOfScopeLabelAllMinimized() {
+    let a = WindowItem(windowID: 1, pid: 2, appName: "B", title: "", isMinimized: true)
+    let b = WindowItem(windowID: 2, pid: 2, appName: "B", title: "", isMinimized: true, isOnCurrentSpace: false)
+    #expect(outOfScopeLabel([a, b]) == "最小化")
+}
+
+@Test func outOfScopeLabelMixedReasons() {
+    let a = WindowItem(windowID: 1, pid: 2, appName: "B", title: "", isMinimized: true)
+    let b = WindowItem(windowID: 2, pid: 2, appName: "B", title: "", isOnCurrentSpace: false)
+    #expect(outOfScopeLabel([a, b]) == "一覧の範囲外")
 }

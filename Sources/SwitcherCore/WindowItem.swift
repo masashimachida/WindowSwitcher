@@ -28,10 +28,15 @@ public struct WindowItem: Equatable, Sendable {
     public var statusLabel: String? {
         if windowID == nil {
             if !hasOutOfScopeWindows { return "ウィンドウなし" }
-            return isAppHidden ? "非表示" : "一覧の範囲外"
+            // 範囲外のアプリ行: 下の窓と同じ理由で表示し、理由が混ざっていれば「一覧の範囲外」
+            return windowStatus ?? "一覧の範囲外"
         }
-        if isMinimized { return "最小化" }
+        return windowStatus
+    }
+
+    private var windowStatus: String? {
         if isAppHidden { return "非表示" }
+        if isMinimized { return "最小化" }
         if isFullscreen && !isOnCurrentSpace { return "フルスクリーン" }
         if !isOnCurrentSpace { return "別デスクトップ" }
         return nil
@@ -68,8 +73,14 @@ public func buildList(windows: [WindowItem], windowlessApps: [WindowItem], optio
     var seen = Set<Int32>()
     var appRows: [WindowItem] = []
     for w in windows where !shownPIDs.contains(w.pid) && seen.insert(w.pid).inserted {
+        // アプリ行の状態は、そのアプリの全ウィンドウが同じ理由で範囲外のときだけ立てる
+        let mine = windows.filter { $0.pid == w.pid }
         appRows.append(WindowItem(windowID: nil, pid: w.pid, appName: w.appName, title: "",
-                                  isAppHidden: w.isAppHidden, hasOutOfScopeWindows: true))
+                                  isMinimized: mine.allSatisfy(\.isMinimized),
+                                  isAppHidden: w.isAppHidden,
+                                  isOnCurrentSpace: mine.contains { $0.isOnCurrentSpace },
+                                  isFullscreen: mine.allSatisfy(\.isFullscreen),
+                                  hasOutOfScopeWindows: true))
     }
     return shown + appRows + (options.includeWindowless ? windowlessApps : [])
 }
