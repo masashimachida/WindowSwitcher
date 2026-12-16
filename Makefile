@@ -4,7 +4,7 @@ CERT     := WindowSwitcher Local Signing
 SIGN_ID  := $(shell security find-certificate -c "$(CERT)" >/dev/null 2>&1 && echo "$(CERT)" || echo "-")
 DEST     := $(HOME)/Applications
 
-.PHONY: build test app install run cert clean
+.PHONY: build test app install run cert icon clean
 
 build:
 	swift build -c release
@@ -17,6 +17,7 @@ app: build
 	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
 	cp $(BIN) $(APP)/Contents/MacOS/WindowSwitcher
 	cp Resources/Info.plist $(APP)/Contents/Info.plist
+	cp Resources/AppIcon.icns $(APP)/Contents/Resources/AppIcon.icns
 	@if [ "$(SIGN_ID)" = "-" ]; then \
 	  echo "警告: 自己署名証明書がないため ad-hoc 署名します。ビルドごとにアクセシビリティ許可が外れます。make cert を実行してください。"; \
 	fi
@@ -34,6 +35,9 @@ run: app
 
 cert:
 	scripts/make-cert.sh
+
+icon:
+	swift scripts/make-icon.swift Resources/AppIcon.icns
 
 clean:
 	rm -rf .build build

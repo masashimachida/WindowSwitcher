@@ -24,6 +24,8 @@ make run       # build/WindowSwitcher.app をその場で起動
 make clean
 ```
 
+アイコンを描き直すときは `make icon`(`scripts/make-icon.swift` で `Resources/AppIcon.icns` を生成)。
+
 ## 権限
 
 初回起動時に「アクセシビリティ」の許可を求める。

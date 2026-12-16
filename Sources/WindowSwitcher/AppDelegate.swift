@@ -126,7 +126,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem.button?.image = NSImage(systemSymbolName: "rectangle.stack", accessibilityDescription: "WindowSwitcher")
+        statusItem.button?.image = MenuBarIcon.make()
         let menu = NSMenu()
         permissionItem.isEnabled = false
         permissionItem.isHidden = true
