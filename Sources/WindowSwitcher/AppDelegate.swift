@@ -46,6 +46,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// 起動中にもう一度開かれたら設定画面を出す(メニューバーのアイコンがノッチ等で見えない場合の入口)
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        openSettings()
+        return false
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         NativeSwitcher.restore()
     }
