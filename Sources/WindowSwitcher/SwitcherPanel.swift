@@ -4,9 +4,18 @@ import SwitcherCore
 /// 切り替えパネル。起動時に 1 度だけ生成し、以後は内容差し替えと表示・非表示のみ行う。
 @MainActor
 final class SwitcherPanel {
-    static let width: CGFloat = 640
-    static let rowHeight: CGFloat = 40
-    static let padding: CGFloat = 8
+    // 倍率 1.0 のときの寸法
+    static let baseWidth: CGFloat = 640
+    static let baseRowHeight: CGFloat = 40
+    static let basePadding: CGFloat = 8
+
+    /// パネル全体の倍率(設定画面で変更)
+    var scale: CGFloat = 1.25 {
+        didSet { for row in rows { row.scale = scale } }
+    }
+    private var width: CGFloat { Self.baseWidth * scale }
+    private var rowHeight: CGFloat { round(Self.baseRowHeight * scale) }
+    private var padding: CGFloat { round(Self.basePadding * scale) }
 
     private let panel: NSPanel
     private let scroll: NSScrollView
@@ -20,7 +29,7 @@ final class SwitcherPanel {
 
     init(icons: IconCache) {
         self.icons = icons
-        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 100),
+        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: Self.baseWidth, height: 100),
                         styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
         panel.level = .popUpMenu
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
@@ -53,25 +62,26 @@ final class SwitcherPanel {
         count = items.count
         while rows.count < count {
             let row = RowView(frame: .zero)
+            row.scale = scale
             let index = rows.count
             row.onClick = { [weak self] in self?.onClick?(index) }
             rows.append(row)
             content.addSubview(row)
         }
-        let rowWidth = Self.width - Self.padding * 2
+        let rowWidth = width - padding * 2
         for (i, row) in rows.enumerated() {
             row.isHidden = i >= count
             guard i < count else { continue }
-            row.frame = NSRect(x: 0, y: CGFloat(i) * Self.rowHeight, width: rowWidth, height: Self.rowHeight)
+            row.frame = NSRect(x: 0, y: CGFloat(i) * rowHeight, width: rowWidth, height: rowHeight)
             row.configure(items[i], icon: icons.icon(for: items[i].pid))
         }
-        content.frame = NSRect(x: 0, y: 0, width: rowWidth, height: CGFloat(count) * Self.rowHeight)
+        content.frame = NSRect(x: 0, y: 0, width: rowWidth, height: CGFloat(count) * rowHeight)
 
         let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
         let vf = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let height = min(CGFloat(count) * Self.rowHeight + Self.padding * 2, vf.height * 0.8)
-        panel.setFrame(NSRect(x: vf.midX - Self.width / 2, y: vf.midY - height / 2, width: Self.width, height: height), display: false)
-        scroll.frame = NSRect(x: Self.padding, y: Self.padding, width: rowWidth, height: height - Self.padding * 2)
+        let height = min(CGFloat(count) * rowHeight + padding * 2, vf.height * 0.8)
+        panel.setFrame(NSRect(x: vf.midX - width / 2, y: vf.midY - height / 2, width: width, height: height), display: false)
+        scroll.frame = NSRect(x: padding, y: padding, width: rowWidth, height: height - padding * 2)
 
         self.selected = min(selected, max(count - 1, 0))
         for i in 0..<count { rows[i].isSelected = i == self.selected }
@@ -120,6 +130,14 @@ private final class RowView: NSView {
     private let statusLabel = NSTextField(labelWithString: "")
     var onClick: (() -> Void)?
 
+    var scale: CGFloat = 1 {
+        didSet {
+            guard scale != oldValue else { return }
+            applyFonts()
+            needsLayout = true
+        }
+    }
+
     var isSelected = false {
         didSet { layer?.backgroundColor = isSelected ? NSColor.selectedContentBackgroundColor.cgColor : nil }
     }
@@ -128,9 +146,8 @@ private final class RowView: NSView {
         super.init(frame: frame)
         wantsLayer = true
         layer?.cornerRadius = 6
-        appLabel.font = .boldSystemFont(ofSize: 13)
-        titleLabel.font = .systemFont(ofSize: 13)
-        statusLabel.font = .systemFont(ofSize: 11)
+        iconView.imageScaling = .scaleProportionallyUpOrDown
+        applyFonts()
         statusLabel.alignment = .right
         for l in [appLabel, titleLabel, statusLabel] {
             l.lineBreakMode = .byTruncatingTail
@@ -141,6 +158,13 @@ private final class RowView: NSView {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    private func applyFonts() {
+        appLabel.font = .boldSystemFont(ofSize: round(13 * scale))
+        titleLabel.font = .systemFont(ofSize: round(13 * scale))
+        statusLabel.font = .systemFont(ofSize: round(11 * scale))
+        layer?.cornerRadius = round(6 * scale)
+    }
 
     func configure(_ item: WindowItem, icon: NSImage) {
         iconView.image = icon
@@ -156,15 +180,20 @@ private final class RowView: NSView {
     override func layout() {
         super.layout()
         let h = bounds.height
-        iconView.frame = NSRect(x: 8, y: (h - 32) / 2, width: 32, height: 32)
-        let statusWidth: CGFloat = statusLabel.stringValue.isEmpty ? 0 : 96
-        let textY = (h - 18) / 2
+        let s = scale
+        let icon = round(32 * s)
+        let inset = round(8 * s)
+        iconView.frame = NSRect(x: inset, y: (h - icon) / 2, width: icon, height: icon)
+        let statusWidth: CGFloat = statusLabel.stringValue.isEmpty ? 0 : round(96 * s)
+        let textH = ceil(appLabel.cell?.cellSize.height ?? 18)
+        let textY = (h - textH) / 2
+        let textX = inset + icon + inset
         // intrinsicContentSize は描画時の余白を含まず必ず省略表示になるため、cellSize を使う
-        let appWidth = min(ceil(appLabel.cell?.cellSize.width ?? 0), 180)
-        appLabel.frame = NSRect(x: 48, y: textY, width: appWidth, height: 18)
-        let titleX = 48 + appWidth + 10
-        titleLabel.frame = NSRect(x: titleX, y: textY, width: max(0, bounds.width - titleX - statusWidth - 12), height: 18)
-        statusLabel.frame = NSRect(x: bounds.width - statusWidth - 8, y: textY, width: statusWidth, height: 18)
+        let appWidth = min(ceil(appLabel.cell?.cellSize.width ?? 0), round(180 * s))
+        appLabel.frame = NSRect(x: textX, y: textY, width: appWidth, height: textH)
+        let titleX = textX + appWidth + round(10 * s)
+        titleLabel.frame = NSRect(x: titleX, y: textY, width: max(0, bounds.width - titleX - statusWidth - round(12 * s)), height: textH)
+        statusLabel.frame = NSRect(x: bounds.width - statusWidth - inset, y: textY, width: statusWidth, height: textH)
     }
 
     override func mouseDown(with event: NSEvent) { onClick?() }

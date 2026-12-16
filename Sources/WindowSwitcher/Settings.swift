@@ -9,6 +9,7 @@ final class Settings: ObservableObject {
     @Published var shortcut: Shortcut { didSet { save() } }
     @Published var scope: WindowScope { didSet { save() } }
     @Published var includeFullscreen: Bool { didSet { save() } }
+    @Published var panelScale: Double { didSet { save() } }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -16,6 +17,7 @@ final class Settings: ObservableObject {
         shortcut = s.shortcut
         scope = s.scope
         includeFullscreen = s.includeFullscreen
+        panelScale = s.panelScale
     }
 
     var listOptions: ListOptions { ListOptions(scope: scope, includeFullscreen: includeFullscreen) }
@@ -33,6 +35,6 @@ final class Settings: ObservableObject {
     }
 
     private func save() {
-        SettingsStorage.save(StoredSettings(shortcut: shortcut, scope: scope, includeFullscreen: includeFullscreen), to: defaults)
+        SettingsStorage.save(StoredSettings(shortcut: shortcut, scope: scope, includeFullscreen: includeFullscreen, panelScale: panelScale), to: defaults)
     }
 }

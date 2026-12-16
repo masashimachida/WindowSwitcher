@@ -17,6 +17,13 @@ struct SettingsView: View {
                 Text("全デスクトップ").tag(WindowScope.allSpaces)
             }
             .pickerStyle(.radioGroup)
+            Picker("パネルの大きさ", selection: $settings.panelScale) {
+                Text("標準").tag(1.0)
+                Text("大").tag(1.25)
+                Text("特大").tag(1.5)
+                Text("最大").tag(1.75)
+            }
+            .pickerStyle(.segmented)
             Toggle("フルスクリーンアプリを含める", isOn: $settings.includeFullscreen)
                 .disabled(settings.scope == .allSpaces)
             Toggle("ログイン時に起動", isOn: Binding(

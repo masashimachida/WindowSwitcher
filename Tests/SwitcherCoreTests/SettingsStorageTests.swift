@@ -36,3 +36,20 @@ private func freshDefaults() -> UserDefaults {
     #expect(keyLabel(keyCode: 0, characters: "a") == "A")
     #expect(keyLabel(keyCode: 122, characters: nil) == "Key122")
 }
+
+@Test func panelScaleDefaultAndRoundTrip() {
+    let d = freshDefaults()
+    #expect(SettingsStorage.load(from: d).panelScale == 1.25)
+    var s = StoredSettings.defaults
+    s.panelScale = 1.5
+    SettingsStorage.save(s, to: d)
+    #expect(SettingsStorage.load(from: d).panelScale == 1.5)
+}
+
+@Test func panelScaleOutOfRangeFallsBackToDefault() {
+    let d = freshDefaults()
+    d.set(5.0, forKey: "panelScale")
+    #expect(SettingsStorage.load(from: d).panelScale == 1.25)
+    d.set(0.2, forKey: "panelScale")
+    #expect(SettingsStorage.load(from: d).panelScale == 1.25)
+}

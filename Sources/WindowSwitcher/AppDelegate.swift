@@ -59,9 +59,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func startSwitching() {
         store.start()
         panel.onClick = { [unowned self] in self.handle(.click(index: $0)) }
+        panel.scale = settings.panelScale
         panel.prewarm(items: store.currentList())
         hotkeys.start()
         NativeSwitcher.disable(for: settings.shortcut)
+        settings.$panelScale.dropFirst().removeDuplicates().sink { [unowned self] s in
+            self.panel.scale = s
+            self.panel.prewarm(items: self.store.currentList())
+        }.store(in: &cancellables)
         settings.$shortcut.dropFirst().removeDuplicates().sink { [unowned self] s in
             self.hotkeys.update(shortcut: s)
             NativeSwitcher.disable(for: s)
