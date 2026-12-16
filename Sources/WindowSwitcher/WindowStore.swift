@@ -1,8 +1,12 @@
 import AppKit
-import ApplicationServices
+@preconcurrency import ApplicationServices
 import SwitcherCore
 
 /// ウィンドウ一覧のキャッシュ。通知で差分更新し、キー押下時は currentList() で描画用の配列を返すだけ。
+///
+/// 他アプリへの AX 問い合わせは相手の応答待ちで数十〜数百 ms かかることがある。
+/// メインスレッドを塞ぐとキー入力が遅れるため、AX 呼び出しはすべて axQueue で行い、
+/// メインスレッドでは結果の反映だけを行う。
 @MainActor
 final class WindowStore {
     private struct Tracked {
@@ -14,23 +18,38 @@ final class WindowStore {
         let app: NSRunningApplication
         let element: AXUIElement
         var observer: AXObserver?
+        var subscribing = false
         init(app: NSRunningApplication, element: AXUIElement) {
             self.app = app
             self.element = element
         }
     }
 
-    /// AX の応答待ちの上限。応答しないアプリでパネルが固まらないようにする。
+    /// バックグラウンドで読み取ったウィンドウの属性
+    private struct Snapshot: @unchecked Sendable {
+        let id: CGWindowID
+        let element: AXUIElement
+        let title: String
+        let isMinimized: Bool
+        let isFullscreen: Bool
+    }
+
+    /// 非 Sendable な値をキューへ渡すための入れ物(AX 型はスレッドをまたいで使っても安全)
+    private struct Box<T>: @unchecked Sendable { let value: T }
+
+    /// AX の応答待ちの上限。応答しないアプリで固まらないようにする。
     static let messagingTimeout: Float = 0.1
 
-    private static let appNotifications = [
+    nonisolated private static let axQueue = DispatchQueue(label: "local.window-switcher.store", qos: .userInitiated)
+
+    nonisolated private static let appNotifications = [
         kAXWindowCreatedNotification,
         kAXFocusedWindowChangedNotification,
         kAXApplicationHiddenNotification,
         kAXApplicationShownNotification,
         kAXApplicationActivatedNotification,
     ]
-    private static let windowNotifications = [
+    nonisolated private static let windowNotifications = [
         kAXUIElementDestroyedNotification,
         kAXTitleChangedNotification,
         kAXWindowMiniaturizedNotification,
@@ -79,7 +98,6 @@ final class WindowStore {
 
         for app in NSWorkspace.shared.runningApplications { addApp(app, attempt: 0) }
         if let front = NSWorkspace.shared.frontmostApplication { appMRU.touch(front.processIdentifier) }
-        updateSpaces()
     }
 
     func currentList() -> [WindowItem] {
@@ -106,14 +124,31 @@ final class WindowStore {
 
     /// 別デスクトップのウィンドウなど、外部で見つけた窓を追加する(Task 9 で使用)
     func addDiscovered(_ found: [(CGWindowID, AXUIElement)], pid: pid_t) {
-        guard let entry = apps[pid] else { return }
-        for (_, el) in found { track(el, entry: entry) }
-        updateSpaces()
-        onChange?()
+        let elements = Box(value: found.map(\.1))
+        background({ elements.value.compactMap(Self.readWindow) }) { [weak self] snaps in
+            guard let self else { return }
+            for s in snaps { self.upsert(s, pid: pid) }
+            self.updateSpaces()
+            self.onChange?()
+        }
     }
 
     var trackedWindowIDs: Set<CGWindowID> { Set(windows.keys) }
     var trackedPIDs: [pid_t] { Array(apps.keys) }
+
+    // MARK: - バックグラウンド実行
+
+    /// work を axQueue で実行し、結果をメインスレッドで apply に渡す
+    private func background<T>(_ work: @escaping () -> T, then apply: @escaping @MainActor (T) -> Void) {
+        let job = Box(value: work)
+        let done = Box(value: apply)
+        Self.axQueue.async {
+            let result = Box(value: job.value())
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { done.value(result.value) }
+            }
+        }
+    }
 
     // MARK: - アプリ
 
@@ -123,18 +158,27 @@ final class WindowStore {
         let entry = apps[pid] ?? AppEntry(app: app, element: AXUIElementCreateApplication(pid))
         apps[pid] = entry
         appMRU.appendIfMissing(pid)
+        refreshWindows(of: entry)
 
-        if entry.observer == nil {
-            entry.observer = makeObserver(pid: pid, appElement: entry.element)
-            if entry.observer == nil, attempt < 5 {
+        guard entry.observer == nil, !entry.subscribing else { return }
+        entry.subscribing = true
+        let appElement = Box(value: entry.element)
+        let refcon = Box(value: Unmanaged.passUnretained(self).toOpaque())
+        background({ Box(value: Self.makeObserver(pid: pid, appElement: appElement.value, refcon: refcon.value)) }) { [weak self] obs in
+            guard let self, self.apps[pid] === entry else { return }
+            entry.subscribing = false
+            if let obs = obs.value {
+                entry.observer = obs
+                CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .commonModes)
+                // 監視開始前に見つけた窓にも窓単位の通知を張る
+                self.subscribeWindows(of: entry)
+            } else if attempt < 5 {
                 // 起動直後は AX が応答しないことがあるので少し待って再試行
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
                     MainActor.assumeIsolated { self?.addApp(app, attempt: attempt + 1) }
                 }
             }
         }
-        refreshWindows(of: entry)
-        onChange?()
     }
 
     private func removeApp(_ pid: pid_t) {
@@ -148,62 +192,95 @@ final class WindowStore {
     }
 
     private func appActivated(_ pid: pid_t) {
+        let t0 = ContinuousClock.now
+        defer { Perf.measure("debug appActivated", since: t0) }
         appMRU.touch(pid)
         guard let entry = apps[pid] else { return }
-        refreshWindows(of: entry)
-        if let focused = entry.element.element(kAXFocusedWindowAttribute), let id = focused.windowID {
-            mru.touch(id)
+        let appElement = Box(value: entry.element)
+        background({ () -> ([Snapshot], CGWindowID?, Set<CGWindowID>?) in
+            let snaps = appElement.value.elements(kAXWindowsAttribute).compactMap(Self.readWindow)
+            let focused = appElement.value.element(kAXFocusedWindowAttribute)?.windowID
+            return (snaps, focused, Self.aliveWindowIDs())
+        }) { [weak self] snaps, focused, alive in
+            guard let self, self.apps[pid] === entry else { return }
+            for s in snaps { self.upsert(s, pid: pid) }
+            if let focused, self.windows[focused] != nil { self.mru.touch(focused) }
+            if let alive { self.prune(alive: alive) }
+            self.updateHidden(pid: pid)
+            self.onChange?()
         }
-        pruneDeadWindows()
-        onChange?()
     }
 
     private func spaceChanged() {
-        for entry in apps.values { refreshWindows(of: entry) }
-        pruneDeadWindows()
-        updateSpaces()
-        onChange?()
+        let targets = Box(value: apps.map { ($0.key, $0.value.element) })
+        background({ () -> ([(pid_t, [Snapshot])], Set<CGWindowID>?) in
+            let all = targets.value.map { pid, el in (pid, el.elements(kAXWindowsAttribute).compactMap(Self.readWindow)) }
+            return (all, Self.aliveWindowIDs())
+        }) { [weak self] all, alive in
+            guard let self else { return }
+            for (pid, snaps) in all where self.apps[pid] != nil {
+                for s in snaps { self.upsert(s, pid: pid) }
+            }
+            if let alive { self.prune(alive: alive) }
+            self.updateSpaces()
+            self.onChange?()
+        }
     }
 
     // MARK: - ウィンドウ
 
     /// AX が返すウィンドウを追加・更新する。返らなかった窓は消さない(別デスクトップに移っただけの可能性がある)。
     private func refreshWindows(of entry: AppEntry) {
-        for el in entry.element.elements(kAXWindowsAttribute) { track(el, entry: entry) }
-        let hidden = entry.app.isHidden
-        for (id, t) in windows where t.item.pid == entry.app.processIdentifier {
-            windows[id]?.item.isAppHidden = hidden
+        let pid = entry.app.processIdentifier
+        let appElement = Box(value: entry.element)
+        background({ appElement.value.elements(kAXWindowsAttribute).compactMap(Self.readWindow) }) { [weak self] snaps in
+            guard let self, self.apps[pid] === entry else { return }
+            for s in snaps { self.upsert(s, pid: pid) }
+            self.updateHidden(pid: pid)
+            self.updateSpaces()
+            self.onChange?()
         }
     }
 
-    @discardableResult
-    private func track(_ el: AXUIElement, entry: AppEntry) -> CGWindowID? {
-        guard let id = el.windowID, Self.isSwitchable(el) else { return nil }
+    private func upsert(_ s: Snapshot, pid: pid_t) {
+        guard let entry = apps[pid] else { return }
         let item = WindowItem(
-            windowID: id,
-            pid: entry.app.processIdentifier,
+            windowID: s.id,
+            pid: pid,
             appName: entry.app.localizedName ?? "",
-            title: el.string(kAXTitleAttribute) ?? "",
-            isMinimized: el.bool(kAXMinimizedAttribute) ?? false,
+            title: s.title,
+            isMinimized: s.isMinimized,
             isAppHidden: entry.app.isHidden,
-            isOnCurrentSpace: windows[id]?.item.isOnCurrentSpace ?? true,
-            isFullscreen: el.bool("AXFullScreen") ?? false
+            isOnCurrentSpace: windows[s.id]?.item.isOnCurrentSpace ?? true,
+            isFullscreen: s.isFullscreen
         )
-        if windows[id] == nil {
-            windows[id] = Tracked(element: el, item: item)
-            mru.appendIfMissing(id)
-            if let obs = entry.observer { subscribe(obs, el, Self.windowNotifications) }
+        if windows[s.id] == nil {
+            windows[s.id] = Tracked(element: s.element, item: item)
+            mru.appendIfMissing(s.id)
+            if let obs = entry.observer { subscribe(obs, [s.element]) }
         } else {
-            windows[id]?.item = item
+            windows[s.id]?.item = item
         }
-        return id
     }
 
-    private static func isSwitchable(_ el: AXUIElement) -> Bool {
-        let subrole = el.string(kAXSubroleAttribute)
-        guard subrole == kAXStandardWindowSubrole || subrole == kAXDialogSubrole else { return false }
-        guard let s = el.size, s.width >= 50, s.height >= 50 else { return false }
-        return true
+    private func updateHidden(pid: pid_t) {
+        guard let hidden = apps[pid]?.app.isHidden else { return }
+        for (id, t) in windows where t.item.pid == pid { windows[id]?.item.isAppHidden = hidden }
+    }
+
+    private func subscribeWindows(of entry: AppEntry) {
+        guard let obs = entry.observer else { return }
+        let pid = entry.app.processIdentifier
+        subscribe(obs, windows.values.filter { $0.item.pid == pid }.map(\.element))
+    }
+
+    /// 窓単位の通知を張る(AX 呼び出しなのでバックグラウンドで)
+    private func subscribe(_ obs: AXObserver, _ elements: [AXUIElement]) {
+        let job = Box(value: (obs, elements, Unmanaged.passUnretained(self).toOpaque()))
+        Self.axQueue.async {
+            let (obs, elements, refcon) = job.value
+            for el in elements { _ = Self.subscribe(obs, el, Self.windowNotifications, refcon: refcon) }
+        }
     }
 
     private func removeWindow(_ id: CGWindowID) {
@@ -211,25 +288,42 @@ final class WindowStore {
         mru.remove(id)
     }
 
+    /// AX 呼び出しなしで、キャッシュ済みの要素と同一のものを探す
     private func windowID(matching el: AXUIElement) -> CGWindowID? {
-        if let id = el.windowID, windows[id] != nil { return id }
-        return windows.first { CFEqual($0.value.element, el) }?.key
+        windows.first { CFEqual($0.value.element, el) }?.key
     }
 
-    /// CGWindowList に存在しない窓をキャッシュから消す(ID 照合のみ。画面収録権限は不要)
-    private func pruneDeadWindows() {
-        guard let info = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] else { return }
-        let alive = Set(info.compactMap { ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value })
+    private func prune(alive: Set<CGWindowID>) {
         for id in windows.keys where !alive.contains(id) { removeWindow(id) }
     }
 
     private func updateSpaces() {
-        let current = SpaceInfo.currentSpaceIDs()
-        guard !current.isEmpty else { return }
-        let map = SpaceInfo.spaces(of: Array(windows.keys))
-        for (id, spaces) in map where !spaces.isEmpty {
-            windows[id]?.item.isOnCurrentSpace = !spaces.isDisjoint(with: current)
+        let ids = Array(windows.keys)
+        background({ (SpaceInfo.currentSpaceIDs(), SpaceInfo.spaces(of: ids)) }) { [weak self] current, map in
+            guard let self, !current.isEmpty else { return }
+            for (id, spaces) in map where !spaces.isEmpty {
+                self.windows[id]?.item.isOnCurrentSpace = !spaces.isDisjoint(with: current)
+            }
         }
+    }
+
+    // MARK: - バックグラウンドで呼ぶ AX 読み取り
+
+    nonisolated private static func readWindow(_ el: AXUIElement) -> Snapshot? {
+        let subrole = el.string(kAXSubroleAttribute)
+        guard subrole == kAXStandardWindowSubrole || subrole == kAXDialogSubrole else { return nil }
+        guard let s = el.size, s.width >= 50, s.height >= 50 else { return nil }
+        guard let id = el.windowID else { return nil }
+        return Snapshot(id: id, element: el,
+                        title: el.string(kAXTitleAttribute) ?? "",
+                        isMinimized: el.bool(kAXMinimizedAttribute) ?? false,
+                        isFullscreen: el.bool("AXFullScreen") ?? false)
+    }
+
+    /// CGWindowList に存在する窓 ID(ID 照合のみ。画面収録権限は不要)
+    nonisolated private static func aliveWindowIDs() -> Set<CGWindowID>? {
+        guard let info = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] else { return nil }
+        return Set(info.compactMap { ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value })
     }
 
     private static func onScreenWindowIDsFrontToBack() -> [CGWindowID] {
@@ -240,20 +334,13 @@ final class WindowStore {
         }
     }
 
-    // MARK: - AXObserver
-
-    private func makeObserver(pid: pid_t, appElement: AXUIElement) -> AXObserver? {
+    nonisolated private static func makeObserver(pid: pid_t, appElement: AXUIElement, refcon: UnsafeMutableRawPointer) -> AXObserver? {
         var obs: AXObserver?
         guard AXObserverCreate(pid, axCallback, &obs) == .success, let obs else { return nil }
-        let ok = subscribe(obs, appElement, Self.appNotifications)
-        guard ok else { return nil }
-        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .commonModes)
-        return obs
+        return subscribe(obs, appElement, appNotifications, refcon: refcon) ? obs : nil
     }
 
-    @discardableResult
-    private func subscribe(_ obs: AXObserver, _ el: AXUIElement, _ names: [String]) -> Bool {
-        let refcon = Unmanaged.passUnretained(self).toOpaque()
+    nonisolated private static func subscribe(_ obs: AXObserver, _ el: AXUIElement, _ names: [String], refcon: UnsafeMutableRawPointer) -> Bool {
         var anyOK = false
         for n in names {
             let r = AXObserverAddNotification(obs, el, n as CFString, refcon)
@@ -263,26 +350,40 @@ final class WindowStore {
         return anyOK
     }
 
+    // MARK: - AX 通知(メインスレッド。ここでは AX 呼び出しをしない)
+
     fileprivate func handle(_ notification: String, element el: AXUIElement) {
-        guard let pid = el.pid, let entry = apps[pid] else { return }
+        let t0 = ContinuousClock.now
+        defer { Perf.measure("debug ax \(notification)", since: t0) }
         switch notification {
-        case kAXWindowCreatedNotification:
-            track(el, entry: entry)
-        case kAXFocusedWindowChangedNotification:
-            if let id = track(el, entry: entry) ?? windowID(matching: el) { mru.touch(id) }
+        case kAXWindowCreatedNotification, kAXFocusedWindowChangedNotification:
+            let focus = notification == kAXFocusedWindowChangedNotification
+            let box = Box(value: el)
+            background({ () -> (pid_t?, Snapshot?) in (box.value.pid, Self.readWindow(box.value)) }) { [weak self] pid, snap in
+                guard let self, let pid, let snap else { return }
+                self.upsert(snap, pid: pid)
+                if focus { self.mru.touch(snap.id) }
+                self.onChange?()
+            }
         case kAXUIElementDestroyedNotification:
             if let id = windowID(matching: el) { removeWindow(id) }
         case kAXTitleChangedNotification:
-            if let id = windowID(matching: el) { windows[id]?.item.title = el.string(kAXTitleAttribute) ?? "" }
+            guard let id = windowID(matching: el) else { return }
+            let box = Box(value: el)
+            background({ box.value.string(kAXTitleAttribute) }) { [weak self] title in
+                if let title { self?.windows[id]?.item.title = title }
+            }
         case kAXWindowMiniaturizedNotification, kAXWindowDeminiaturizedNotification:
             if let id = windowID(matching: el) {
                 windows[id]?.item.isMinimized = notification == kAXWindowMiniaturizedNotification
             }
         case kAXApplicationHiddenNotification, kAXApplicationShownNotification:
             let hidden = notification == kAXApplicationHiddenNotification
+            // AXUIElementGetPid はプロセス内で完結する(相手アプリへの問い合わせなし)
+            guard let pid = el.pid else { return }
             for (id, t) in windows where t.item.pid == pid { windows[id]?.item.isAppHidden = hidden }
         case kAXApplicationActivatedNotification:
-            appMRU.touch(pid)
+            if let pid = el.pid { appMRU.touch(pid) }
         default:
             return
         }

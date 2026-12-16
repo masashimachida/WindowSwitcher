@@ -82,8 +82,11 @@ final class SwitcherPanel {
 
     /// 初回表示はウィンドウのバッキングストア生成などで 60ms 前後かかる。起動時に透明で 1 度表示して済ませておく。
     func prewarm(items: [WindowItem]) {
+        // 起動直後は一覧がまだ空のことがあるので、行ビューも作っておけるよう最低 12 行にする
+        let filler = (0..<max(0, 12 - items.count)).map { _ in WindowItem(windowID: 0, pid: getpid(), appName: "", title: "") }
+        let padded = items + filler
         panel.alphaValue = 0
-        show(items: items, selected: 0)
+        show(items: padded, selected: 0)
         hide()
         panel.alphaValue = 1
     }

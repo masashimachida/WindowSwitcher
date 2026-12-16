@@ -62,6 +62,10 @@ let args = CommandLine.arguments
         }
         return true
     }
+    if args.contains("--native-status") {
+        print("native cmd+tab enabled:", NativeSwitcher.isEnabled.map(String.init(describing:)) ?? "unknown")
+        return true
+    }
     return false
 }
 
@@ -72,7 +76,7 @@ extension String {
 if MainActor.assumeIsolated({ runDebugCommand() }) { exit(0) }
 
 let app = NSApplication.shared
-let delegate = AppDelegate()
+let delegate = MainActor.assumeIsolated { AppDelegate() }
 app.delegate = delegate
 app.setActivationPolicy(.accessory)
 app.run()
