@@ -32,6 +32,36 @@ let args = CommandLine.arguments
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         return true
     }
+    if args.contains("--demo-panel") {
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.accessory)
+        let store = WindowStore(optionsProvider: { ListOptions(scope: .includeMinimizedHidden, includeFullscreen: true) })
+        store.start()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        let panel = SwitcherPanel(icons: IconCache())
+        let items = store.currentList()
+        panel.prewarm(items: items)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        let t0 = ContinuousClock.now
+        panel.show(items: items, selected: 1)
+        let d = ContinuousClock.now - t0
+        Perf.measure("show", since: t0)
+        print("show:", d, "items:", items.count)
+        for n in 2...4 {
+            panel.hide()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+            let t = ContinuousClock.now
+            panel.show(items: store.currentList(), selected: 1)
+            print("show#\(n):", ContinuousClock.now - t)
+        }
+        var sel = 1
+        for _ in 0..<10 {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+            sel = (sel + 1) % max(items.count, 1)
+            panel.select(sel)
+        }
+        return true
+    }
     return false
 }
 
