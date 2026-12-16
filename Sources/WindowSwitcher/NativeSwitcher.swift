@@ -14,6 +14,9 @@ enum NativeSwitcher {
 
     static func restore() { set(enabled: true) }
 
+    /// ショートカット記録中は、cmd+tab を記録できるよう標準を一時的に無効化する
+    static func suspend() { set(enabled: false) }
+
     static var isEnabled: Bool? { PrivateAPI.isSymbolicHotKeyEnabled?(commandTab) }
 
     private static func set(enabled: Bool) {

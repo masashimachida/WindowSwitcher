@@ -1,4 +1,6 @@
 import AppKit
+import Combine
+import SwiftUI
 import SwitcherCore
 
 @MainActor
@@ -8,13 +10,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var permissionTimer: Timer?
     private var signalSources: [DispatchSourceSignal] = []
 
-    private var shortcut = Shortcut(keyCode: 48, modifiers: [.control], keyLabel: "⇥") // 暫定: Task 8 で設定から読む
-    private var listOptions = ListOptions(scope: .includeMinimizedHidden, includeFullscreen: true)
+    private let settings = Settings()
+    private var settingsWindow: NSWindow?
+    private var cancellables: Set<AnyCancellable> = []
 
-    private lazy var store = WindowStore(optionsProvider: { [unowned self] in self.listOptions })
+    private lazy var store = WindowStore(optionsProvider: { [unowned self] in self.settings.listOptions })
     private let icons = IconCache()
     private lazy var panel = SwitcherPanel(icons: icons)
-    private lazy var hotkeys = HotkeyController(shortcut: shortcut) { [unowned self] in self.handle($0) }
+    private lazy var hotkeys = HotkeyController(shortcut: settings.shortcut) { [unowned self] in self.handle($0) }
     private var machine = SwitchStateMachine()
     private var currentItems: [WindowItem] = []
 
@@ -52,7 +55,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.onClick = { [unowned self] in self.handle(.click(index: $0)) }
         panel.prewarm(items: store.currentList())
         hotkeys.start()
-        NativeSwitcher.disable(for: shortcut)
+        NativeSwitcher.disable(for: settings.shortcut)
+        settings.$shortcut.dropFirst().removeDuplicates().sink { [unowned self] s in
+            self.hotkeys.update(shortcut: s)
+            NativeSwitcher.disable(for: s)
+        }.store(in: &cancellables)
+    }
+
+    // MARK: - 設定画面
+
+    @objc private func openSettings() {
+        if settingsWindow == nil {
+            let view = SettingsView(settings: settings) { [unowned self] recording in
+                // 記録中は現在のショートカットを止め、cmd+tab も記録できるよう標準も止める
+                self.hotkeys.isPaused = recording
+                if recording { NativeSwitcher.suspend() } else { NativeSwitcher.disable(for: self.settings.shortcut) }
+            }
+            let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+            window.title = "WindowSwitcher 設定"
+            window.styleMask = [.titled, .closable]
+            window.isReleasedWhenClosed = false
+            settingsWindow = window
+        }
+        NSApp.activate()
+        settingsWindow?.center()
+        settingsWindow?.makeKeyAndOrderFront(nil)
     }
 
     // MARK: - 切り替え
@@ -93,6 +120,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         permissionItem.isEnabled = false
         permissionItem.isHidden = true
         menu.addItem(permissionItem)
+        let settingsItem = NSMenuItem(title: "設定…", action: #selector(openSettings), keyEquivalent: ",")
+        settingsItem.target = self
+        menu.addItem(settingsItem)
+        menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "終了", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         statusItem.menu = menu
     }

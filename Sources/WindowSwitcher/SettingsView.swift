@@ -1,0 +1,89 @@
+import AppKit
+import SwiftUI
+import SwitcherCore
+
+struct SettingsView: View {
+    @ObservedObject var settings: Settings
+    let onRecordingChange: (Bool) -> Void
+
+    var body: some View {
+        Form {
+            LabeledContent("ショートカット") {
+                ShortcutRecorder(shortcut: $settings.shortcut, onRecordingChange: onRecordingChange)
+            }
+            Picker("一覧に出すウィンドウ", selection: $settings.scope) {
+                Text("今のデスクトップのみ").tag(WindowScope.currentSpaceVisible)
+                Text("最小化・非表示も含める").tag(WindowScope.includeMinimizedHidden)
+                Text("全デスクトップ").tag(WindowScope.allSpaces)
+            }
+            .pickerStyle(.radioGroup)
+            Toggle("フルスクリーンアプリを含める", isOn: $settings.includeFullscreen)
+                .disabled(settings.scope == .allSpaces)
+            Toggle("ログイン時に起動", isOn: Binding(
+                get: { settings.launchAtLogin },
+                set: { settings.launchAtLogin = $0 }
+            ))
+        }
+        .padding(20)
+        .frame(width: 440)
+    }
+}
+
+/// クリックして記録モードに入り、次の 1 打鍵をショートカットとして記録する
+struct ShortcutRecorder: View {
+    @Binding var shortcut: Shortcut
+    let onRecordingChange: (Bool) -> Void
+
+    @State private var recording = false
+    @State private var message: String?
+    @State private var monitor: Any?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button(recording ? "キーを押してください…(esc で取消)" : shortcut.displayString) {
+                recording ? stop() : start()
+            }
+            .frame(minWidth: 160, alignment: .leading)
+            if let message {
+                Text(message).font(.caption).foregroundStyle(.red)
+            }
+        }
+        .onDisappear { stop() }
+    }
+
+    private func start() {
+        recording = true
+        message = nil
+        onRecordingChange(true)
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            handle(event)
+            return nil
+        }
+    }
+
+    private func stop() {
+        guard recording else { return }
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        recording = false
+        onRecordingChange(false)
+    }
+
+    private func handle(_ event: NSEvent) {
+        let mods = ModifierSet(cgFlags: CGEventFlags(rawValue: UInt64(event.modifierFlags.rawValue)))
+        if event.keyCode == 53, mods.isEmpty {
+            message = nil
+            stop()
+            return
+        }
+        let s = Shortcut(keyCode: event.keyCode, modifiers: mods,
+                         keyLabel: keyLabel(keyCode: event.keyCode, characters: event.charactersIgnoringModifiers))
+        guard s.isValid else {
+            message = "修飾キーを含めてください(esc・↑・↓は使えません)"
+            return
+        }
+        message = nil
+        shortcut = s
+        stop()
+    }
+}
