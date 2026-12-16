@@ -192,8 +192,6 @@ final class WindowStore {
     }
 
     private func appActivated(_ pid: pid_t) {
-        let t0 = ContinuousClock.now
-        defer { Perf.measure("debug appActivated", since: t0) }
         appMRU.touch(pid)
         guard let entry = apps[pid] else { return }
         let appElement = Box(value: entry.element)
@@ -353,8 +351,6 @@ final class WindowStore {
     // MARK: - AX 通知(メインスレッド。ここでは AX 呼び出しをしない)
 
     fileprivate func handle(_ notification: String, element el: AXUIElement) {
-        let t0 = ContinuousClock.now
-        defer { Perf.measure("debug ax \(notification)", since: t0) }
         switch notification {
         case kAXWindowCreatedNotification, kAXFocusedWindowChangedNotification:
             let focus = notification == kAXFocusedWindowChangedNotification

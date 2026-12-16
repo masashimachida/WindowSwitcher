@@ -61,7 +61,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let t0 = ContinuousClock.now
         if !machine.isActive { currentItems = store.currentList() }
         let action = machine.handle(input, itemCount: currentItems.count)
-        Perf.logger.info("debug input \(String(describing: input), privacy: .public) -> \(String(describing: action), privacy: .public)")
         switch action {
         case .none:
             break

@@ -34,3 +34,23 @@ import Testing
     #expect(!isModifierReleased(current: [.option], shortcut: s))
     #expect(isModifierReleased(current: [], shortcut: s))
 }
+
+// EventTap の keyDown 判定: 非アクティブ時もトリガーは EventTap で受けて飲み込む
+// (切り替え直後の最初の押下で Carbon ホットキーが発火しないため)
+@Test func tapInactiveTriggerIsEmittedAndSwallowed() {
+    let d = tapKeyDownDecision(keyCode: 48, modifiers: [.control], shortcut: Shortcut(keyCode: 48, modifiers: [.control], keyLabel: "⇥"), isActive: false)
+    #expect(d.input == .trigger(shift: false))
+    #expect(d.swallow)
+}
+
+@Test func tapInactiveOtherKeyPassesThrough() {
+    let d = tapKeyDownDecision(keyCode: 0, modifiers: [.control], shortcut: .commandTab, isActive: false)
+    #expect(d.input == nil)
+    #expect(!d.swallow)
+}
+
+@Test func tapActiveSwallowsEverything() {
+    let d = tapKeyDownDecision(keyCode: 0, modifiers: [], shortcut: .commandTab, isActive: true)
+    #expect(d.input == .other)
+    #expect(d.swallow)
+}

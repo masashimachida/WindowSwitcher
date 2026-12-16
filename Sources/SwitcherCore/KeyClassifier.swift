@@ -32,3 +32,16 @@ public func classify(keyCode: UInt16, modifiers: ModifierSet, shortcut: Shortcut
 public func isModifierReleased(current: ModifierSet, shortcut: Shortcut) -> Bool {
     current.intersection(shortcut.modifiers).isEmpty
 }
+
+/// EventTap で受けた keyDown をどう扱うか。
+/// 非アクティブ時もトリガーは EventTap で受けて飲み込む。macOS は別アプリへ切り替えた直後の
+/// 最初の押下で Carbon ホットキーを発火させないことがあるため、Carbon だけに頼らない。
+public func tapKeyDownDecision(keyCode: UInt16, modifiers: ModifierSet, shortcut: Shortcut, isActive: Bool) -> (input: KeyInput?, swallow: Bool) {
+    if isActive {
+        return (classify(keyCode: keyCode, modifiers: modifiers, shortcut: shortcut, isActive: true) ?? .other, true)
+    }
+    guard let input = classify(keyCode: keyCode, modifiers: modifiers, shortcut: shortcut, isActive: false) else {
+        return (nil, false)
+    }
+    return (input, true)
+}

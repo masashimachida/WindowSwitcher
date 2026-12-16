@@ -3,8 +3,9 @@ import Carbon.HIToolbox
 import SwitcherCore
 
 /// ショートカットの監視。
-/// - 最初の押下は Carbon ホットキーで受ける(セキュア入力中でも届く)
-/// - 切り替えモード中は EventTap でキーを受けて飲み込む。セキュア入力中に備え、Carbon にも ↑↓esc を一時登録する
+/// - 押下は EventTap で受けて飲み込む。切り替え直後の最初の押下で Carbon ホットキーが発火しないことがあるため
+/// - セキュア入力中は EventTap にキーが届かないので、Carbon ホットキーを予備として登録しておく(トリガーは常時、↑↓esc は切り替えモード中のみ)
+/// - 両方から届いた同じ押下は InputDeduper で 1 回にまとめる
 /// - 修飾キーの解放は EventTap の flagsChanged と 10ms ポーリングの早い方で検知する
 @MainActor
 final class HotkeyController {
@@ -177,11 +178,13 @@ final class HotkeyController {
             }
             return pass
         case .keyDown:
-            guard isActive, !isPaused else { return pass }
+            guard !isPaused else { return pass }
             let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
-            let input = classify(keyCode: keyCode, modifiers: ModifierSet(cgFlags: event.flags), shortcut: shortcut, isActive: true) ?? .other
-            emit(input, from: .tap, isRepeat: event.getIntegerValueField(.keyboardEventAutorepeat) != 0)
-            return nil
+            let d = tapKeyDownDecision(keyCode: keyCode, modifiers: ModifierSet(cgFlags: event.flags), shortcut: shortcut, isActive: isActive)
+            if let input = d.input {
+                emit(input, from: .tap, isRepeat: event.getIntegerValueField(.keyboardEventAutorepeat) != 0)
+            }
+            return d.swallow ? nil : pass
         case .keyUp:
             return isActive && !isPaused ? nil : pass
         default:
