@@ -49,6 +49,10 @@ struct ShortcutRecorder: View {
             }
         }
         .onDisappear { stop() }
+        // 設定画面からフォーカスが外れたら記録をやめる。記録中は切り替えも標準の cmd+tab も止めているため、
+        // 記録モードのまま他のアプリへ移るとキーボードでの切り替え手段がなくなる。
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in stop() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in stop() }
     }
 
     private func start() {

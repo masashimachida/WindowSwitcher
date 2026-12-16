@@ -25,7 +25,7 @@ private let mixed = [w(1), w(2, min: true), w(3, hid: true), w(4, cur: false)]
 @Test func fullscreenToggle() {
     let fs = w(5, cur: false, fs: true)
     #expect(buildList(windows: [fs], windowlessApps: [], options: .init(scope: .includeMinimizedHidden, includeFullscreen: true)).count == 1)
-    #expect(buildList(windows: [fs], windowlessApps: [], options: .init(scope: .includeMinimizedHidden, includeFullscreen: false)).isEmpty)
+    #expect(buildList(windows: [fs], windowlessApps: [], options: .init(scope: .includeMinimizedHidden, includeFullscreen: false)).map(\.windowID) == [nil])
     #expect(buildList(windows: [fs], windowlessApps: [], options: .init(scope: .currentSpaceVisible, includeFullscreen: true)).count == 1)
 }
 
@@ -50,4 +50,22 @@ private let mixed = [w(1), w(2, min: true), w(3, hid: true), w(4, cur: false)]
     #expect(w(1).statusLabel == nil)
     #expect(!w(1).isDimmed)
     #expect(w(1, min: true).isDimmed)
+}
+
+// 範囲内のウィンドウが 1 つもないアプリも、アプリ行で到達できるようにする
+@Test func appWithOnlyOutOfScopeWindowsGetsAppRow() {
+    let a = WindowItem(windowID: 1, pid: 1, appName: "A", title: "a")
+    let b = WindowItem(windowID: 2, pid: 2, appName: "B", title: "b", isMinimized: true)
+    let r = buildList(windows: [a, b], windowlessApps: [], options: .init(scope: .currentSpaceVisible, includeFullscreen: false))
+    #expect(r.map(\.windowID) == [1, nil])
+    #expect(r[1].pid == 2)
+    #expect(r[1].statusLabel == "一覧の範囲外")
+}
+
+@Test func outOfScopeAppRowOncePerAppAndHiddenLabel() {
+    let b1 = WindowItem(windowID: 2, pid: 2, appName: "B", title: "b1", isAppHidden: true)
+    let b2 = WindowItem(windowID: 3, pid: 2, appName: "B", title: "b2", isAppHidden: true)
+    let r = buildList(windows: [b1, b2], windowlessApps: [appOnly], options: .init(scope: .currentSpaceVisible, includeFullscreen: false))
+    #expect(r.map(\.pid) == [2, 9])
+    #expect(r[0].statusLabel == "非表示")
 }

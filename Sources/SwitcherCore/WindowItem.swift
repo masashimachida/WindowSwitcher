@@ -8,10 +8,12 @@ public struct WindowItem: Equatable, Sendable {
     public var isAppHidden: Bool
     public var isOnCurrentSpace: Bool
     public var isFullscreen: Bool
+    /// アプリ行(windowID == nil)のうち、ウィンドウはあるが全部が一覧の範囲外のもの
+    public var hasOutOfScopeWindows: Bool
 
     public init(windowID: UInt32?, pid: Int32, appName: String, title: String,
                 isMinimized: Bool = false, isAppHidden: Bool = false,
-                isOnCurrentSpace: Bool = true, isFullscreen: Bool = false) {
+                isOnCurrentSpace: Bool = true, isFullscreen: Bool = false, hasOutOfScopeWindows: Bool = false) {
         self.windowID = windowID
         self.pid = pid
         self.appName = appName
@@ -20,10 +22,14 @@ public struct WindowItem: Equatable, Sendable {
         self.isAppHidden = isAppHidden
         self.isOnCurrentSpace = isOnCurrentSpace
         self.isFullscreen = isFullscreen
+        self.hasOutOfScopeWindows = hasOutOfScopeWindows
     }
 
     public var statusLabel: String? {
-        if windowID == nil { return "ウィンドウなし" }
+        if windowID == nil {
+            if !hasOutOfScopeWindows { return "ウィンドウなし" }
+            return isAppHidden ? "非表示" : "一覧の範囲外"
+        }
         if isMinimized { return "最小化" }
         if isAppHidden { return "非表示" }
         if isFullscreen && !isOnCurrentSpace { return "フルスクリーン" }
@@ -50,9 +56,19 @@ public struct ListOptions: Equatable, Sendable {
     }
 }
 
-/// windows は MRU 順で渡す。範囲でフィルタし、末尾にウィンドウなしアプリを連結する。
+/// windows は MRU 順で渡す。範囲でフィルタし、その後に
+/// 「ウィンドウはあるが全部が範囲外のアプリ」のアプリ行、最後にウィンドウなしアプリを並べる。
+/// 標準の cmd+tab を止めても、どのアプリにもキーボードで到達できるようにするため。
 public func buildList(windows: [WindowItem], windowlessApps: [WindowItem], options: ListOptions) -> [WindowItem] {
-    windows.filter { isIncluded($0, options) } + windowlessApps
+    let shown = windows.filter { isIncluded($0, options) }
+    let shownPIDs = Set(shown.map(\.pid))
+    var seen = Set<Int32>()
+    var appRows: [WindowItem] = []
+    for w in windows where !shownPIDs.contains(w.pid) && seen.insert(w.pid).inserted {
+        appRows.append(WindowItem(windowID: nil, pid: w.pid, appName: w.appName, title: "",
+                                  isAppHidden: w.isAppHidden, hasOutOfScopeWindows: true))
+    }
+    return shown + appRows + windowlessApps
 }
 
 private func isIncluded(_ w: WindowItem, _ o: ListOptions) -> Bool {

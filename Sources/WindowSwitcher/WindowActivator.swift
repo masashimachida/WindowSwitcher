@@ -12,18 +12,18 @@ enum WindowActivator {
         let app = NSRunningApplication(processIdentifier: item.pid)
         if app?.isHidden == true { app?.unhide() }
 
-        var element = element
-        if let el = element, item.isMinimized || (el.bool(kAXMinimizedAttribute) ?? false) {
-            if el.set(kAXMinimizedAttribute, kCFBooleanFalse) == .invalidUIElement { element = nil }
-        }
-
         let windowID = element == nil ? nil : item.windowID
         if !frontProcess(pid: item.pid, windowID: windowID) {
             app?.activate()
         }
         if let el = element {
-            // AXRaise は対象アプリの応答待ちで最大 100ms ほどかかるため、メインスレッドを塞がない
-            axQueue.async { _ = AXUIElementPerformAction(el, kAXRaiseAction as CFString) }
+            // AX 呼び出しは対象アプリの応答待ちで最大 100ms ほどかかるため、メインスレッド(キー入力の経路)を塞がない。
+            // 最小化状態は通知で追跡済みの item.isMinimized を使い、ここでは問い合わせない。
+            let minimized = item.isMinimized
+            axQueue.async {
+                if minimized { el.set(kAXMinimizedAttribute, kCFBooleanFalse) }
+                _ = AXUIElementPerformAction(el, kAXRaiseAction as CFString)
+            }
         }
     }
 
