@@ -159,7 +159,8 @@ private final class RowView: NSView {
         iconView.frame = NSRect(x: 8, y: (h - 32) / 2, width: 32, height: 32)
         let statusWidth: CGFloat = statusLabel.stringValue.isEmpty ? 0 : 96
         let textY = (h - 18) / 2
-        let appWidth = min(appLabel.intrinsicContentSize.width, 180)
+        // intrinsicContentSize は描画時の余白を含まず必ず省略表示になるため、cellSize を使う
+        let appWidth = min(ceil(appLabel.cell?.cellSize.width ?? 0), 180)
         appLabel.frame = NSRect(x: 48, y: textY, width: appWidth, height: 18)
         let titleX = 48 + appWidth + 10
         titleLabel.frame = NSRect(x: titleX, y: textY, width: max(0, bounds.width - titleX - statusWidth - 12), height: 18)
