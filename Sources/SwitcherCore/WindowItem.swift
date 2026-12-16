@@ -56,8 +56,11 @@ public struct ListOptions: Equatable, Sendable {
     public var includeFullscreen: Bool
     /// ウィンドウを 1 つも持たないアプリの行を出すか
     public var includeWindowless: Bool
+    /// ウィンドウはあるが全部が範囲外のアプリを、アプリ行として出すか
+    public var includeOutOfScopeApps: Bool
 
-    public init(scope: WindowScope, includeFullscreen: Bool, includeWindowless: Bool = true) {
+    public init(scope: WindowScope, includeFullscreen: Bool, includeWindowless: Bool = true, includeOutOfScopeApps: Bool = true) {
+        self.includeOutOfScopeApps = includeOutOfScopeApps
         self.scope = scope
         self.includeFullscreen = includeFullscreen
         self.includeWindowless = includeWindowless
@@ -72,7 +75,7 @@ public func buildList(windows: [WindowItem], windowlessApps: [WindowItem], optio
     let shownPIDs = Set(shown.map(\.pid))
     var seen = Set<Int32>()
     var appRows: [WindowItem] = []
-    for w in windows where !shownPIDs.contains(w.pid) && seen.insert(w.pid).inserted {
+    for w in windows where options.includeOutOfScopeApps && !shownPIDs.contains(w.pid) && seen.insert(w.pid).inserted {
         // アプリ行の状態は、そのアプリの全ウィンドウが同じ理由で範囲外のときだけ立てる
         let mine = windows.filter { $0.pid == w.pid }
         appRows.append(WindowItem(windowID: nil, pid: w.pid, appName: w.appName, title: "",

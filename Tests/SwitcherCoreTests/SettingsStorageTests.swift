@@ -62,3 +62,12 @@ private func freshDefaults() -> UserDefaults {
     SettingsStorage.save(s, to: d)
     #expect(SettingsStorage.load(from: d).includeWindowless == false)
 }
+
+@Test func includeOutOfScopeAppsDefaultAndRoundTrip() {
+    let d = freshDefaults()
+    #expect(SettingsStorage.load(from: d).includeOutOfScopeApps == true)
+    var s = StoredSettings.defaults
+    s.includeOutOfScopeApps = false
+    SettingsStorage.save(s, to: d)
+    #expect(SettingsStorage.load(from: d).includeOutOfScopeApps == false)
+}

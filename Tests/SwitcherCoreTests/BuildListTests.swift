@@ -113,3 +113,12 @@ private func outOfScopeLabel(_ windows: [WindowItem]) -> String? {
     let b = WindowItem(windowID: 2, pid: 2, appName: "B", title: "", isOnCurrentSpace: false)
     #expect(outOfScopeLabel([a, b]) == "一覧の範囲外")
 }
+
+@Test func outOfScopeAppRowsCanBeExcluded() {
+    var o = ListOptions(scope: .currentSpaceVisible, includeFullscreen: false)
+    o.includeOutOfScopeApps = false
+    let a = WindowItem(windowID: 1, pid: 1, appName: "A", title: "a")
+    let b = WindowItem(windowID: 2, pid: 2, appName: "B", title: "b", isMinimized: true)
+    let r = buildList(windows: [a, b], windowlessApps: [appOnly], options: o)
+    #expect(r.map(\.pid) == [1, 9])
+}
