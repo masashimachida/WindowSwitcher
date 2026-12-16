@@ -5,6 +5,9 @@ set -euo pipefail
 
 NAME="WindowSwitcher Local Signing"
 KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
+# Homebrew の OpenSSL 3 以降が PATH の先にあると、macOS の security が読めない形式(AES + SHA-256 の MAC)で
+# p12 を書き出し「MAC verification failed」になる。macOS 標準の LibreSSL を使い、形式も明示する。
+OPENSSL=/usr/bin/openssl
 
 if security find-certificate -c "$NAME" "$KEYCHAIN" >/dev/null 2>&1; then
   echo "証明書 \"$NAME\" は既にあります。"
@@ -14,15 +17,16 @@ fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
+"$OPENSSL" req -x509 -newkey rsa:2048 -nodes -days 3650 \
   -subj "/CN=$NAME" \
   -addext "keyUsage=critical,digitalSignature" \
   -addext "extendedKeyUsage=critical,codeSigning" \
   -keyout "$tmp/key.pem" -out "$tmp/cert.pem" 2>/dev/null
 
-pass=$(openssl rand -hex 16)
-openssl pkcs12 -export -inkey "$tmp/key.pem" -in "$tmp/cert.pem" \
-  -name "$NAME" -out "$tmp/cert.p12" -passout "pass:$pass"
+pass=$("$OPENSSL" rand -hex 16)
+"$OPENSSL" pkcs12 -export -inkey "$tmp/key.pem" -in "$tmp/cert.pem" \
+  -name "$NAME" -out "$tmp/cert.p12" -passout "pass:$pass" \
+  -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1
 
 security import "$tmp/cert.p12" -k "$KEYCHAIN" -P "$pass" -T /usr/bin/codesign
 
