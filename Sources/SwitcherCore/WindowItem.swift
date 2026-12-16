@@ -49,10 +49,13 @@ public enum WindowScope: String, Codable, CaseIterable, Sendable {
 public struct ListOptions: Equatable, Sendable {
     public var scope: WindowScope
     public var includeFullscreen: Bool
+    /// ウィンドウを 1 つも持たないアプリの行を出すか
+    public var includeWindowless: Bool
 
-    public init(scope: WindowScope, includeFullscreen: Bool) {
+    public init(scope: WindowScope, includeFullscreen: Bool, includeWindowless: Bool = true) {
         self.scope = scope
         self.includeFullscreen = includeFullscreen
+        self.includeWindowless = includeWindowless
     }
 }
 
@@ -68,7 +71,7 @@ public func buildList(windows: [WindowItem], windowlessApps: [WindowItem], optio
         appRows.append(WindowItem(windowID: nil, pid: w.pid, appName: w.appName, title: "",
                                   isAppHidden: w.isAppHidden, hasOutOfScopeWindows: true))
     }
-    return shown + appRows + windowlessApps
+    return shown + appRows + (options.includeWindowless ? windowlessApps : [])
 }
 
 private func isIncluded(_ w: WindowItem, _ o: ListOptions) -> Bool {

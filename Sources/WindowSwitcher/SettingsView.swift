@@ -26,6 +26,7 @@ struct SettingsView: View {
             .pickerStyle(.segmented)
             Toggle("フルスクリーンアプリを含める", isOn: $settings.includeFullscreen)
                 .disabled(settings.scope == .allSpaces)
+            Toggle("ウィンドウのないアプリを含める", isOn: $settings.includeWindowless)
             Toggle("ログイン時に起動", isOn: Binding(
                 get: { settings.launchAtLogin },
                 set: { settings.launchAtLogin = $0 }

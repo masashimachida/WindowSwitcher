@@ -53,3 +53,12 @@ private func freshDefaults() -> UserDefaults {
     d.set(0.2, forKey: "panelScale")
     #expect(SettingsStorage.load(from: d).panelScale == 1.25)
 }
+
+@Test func includeWindowlessDefaultAndRoundTrip() {
+    let d = freshDefaults()
+    #expect(SettingsStorage.load(from: d).includeWindowless == true)
+    var s = StoredSettings.defaults
+    s.includeWindowless = false
+    SettingsStorage.save(s, to: d)
+    #expect(SettingsStorage.load(from: d).includeWindowless == false)
+}

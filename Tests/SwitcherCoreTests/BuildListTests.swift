@@ -69,3 +69,18 @@ private let mixed = [w(1), w(2, min: true), w(3, hid: true), w(4, cur: false)]
     #expect(r.map(\.pid) == [2, 9])
     #expect(r[0].statusLabel == "非表示")
 }
+
+@Test func windowlessAppsCanBeExcluded() {
+    var o = ListOptions(scope: .includeMinimizedHidden, includeFullscreen: true)
+    o.includeWindowless = false
+    let r = buildList(windows: [w(1)], windowlessApps: [appOnly], options: o)
+    #expect(r.map(\.windowID) == [1])
+}
+
+@Test func excludingWindowlessKeepsOutOfScopeAppRows() {
+    var o = ListOptions(scope: .currentSpaceVisible, includeFullscreen: false)
+    o.includeWindowless = false
+    let b = WindowItem(windowID: 2, pid: 2, appName: "B", title: "b", isMinimized: true)
+    let r = buildList(windows: [b], windowlessApps: [appOnly], options: o)
+    #expect(r.map(\.pid) == [2])
+}

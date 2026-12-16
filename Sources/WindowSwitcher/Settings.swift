@@ -10,6 +10,7 @@ final class Settings: ObservableObject {
     @Published var scope: WindowScope { didSet { save() } }
     @Published var includeFullscreen: Bool { didSet { save() } }
     @Published var panelScale: Double { didSet { save() } }
+    @Published var includeWindowless: Bool { didSet { save() } }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -18,9 +19,10 @@ final class Settings: ObservableObject {
         scope = s.scope
         includeFullscreen = s.includeFullscreen
         panelScale = s.panelScale
+        includeWindowless = s.includeWindowless
     }
 
-    var listOptions: ListOptions { ListOptions(scope: scope, includeFullscreen: includeFullscreen) }
+    var listOptions: ListOptions { ListOptions(scope: scope, includeFullscreen: includeFullscreen, includeWindowless: includeWindowless) }
 
     var launchAtLogin: Bool {
         get { SMAppService.mainApp.status == .enabled }
@@ -35,6 +37,6 @@ final class Settings: ObservableObject {
     }
 
     private func save() {
-        SettingsStorage.save(StoredSettings(shortcut: shortcut, scope: scope, includeFullscreen: includeFullscreen, panelScale: panelScale), to: defaults)
+        SettingsStorage.save(StoredSettings(shortcut: shortcut, scope: scope, includeFullscreen: includeFullscreen, panelScale: panelScale, includeWindowless: includeWindowless), to: defaults)
     }
 }
