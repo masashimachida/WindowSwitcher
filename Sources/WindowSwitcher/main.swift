@@ -18,6 +18,20 @@ let args = CommandLine.arguments
         }
         return true
     }
+    if let i = args.firstIndex(of: "--activate"), i + 1 < args.count, let id = UInt32(args[i + 1]) {
+        let store = WindowStore(optionsProvider: { ListOptions(scope: .allSpaces, includeFullscreen: true) })
+        store.start()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        guard let item = store.currentList().first(where: { $0.windowID == id }) else {
+            print("window \(id) not found")
+            return true
+        }
+        let t0 = ContinuousClock.now
+        WindowActivator.activate(item, element: store.element(for: id))
+        print("activate:", ContinuousClock.now - t0)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        return true
+    }
     return false
 }
 
