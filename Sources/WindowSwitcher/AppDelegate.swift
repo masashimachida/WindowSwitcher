@@ -88,9 +88,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             window.isReleasedWhenClosed = false
             settingsWindow = window
         }
-        NSApp.activate()
-        settingsWindow?.center()
-        settingsWindow?.makeKeyAndOrderFront(nil)
+        guard let window = settingsWindow else { return }
+        window.center()
+        // メニューから呼ばれた場合、メニューが閉じきる前の NSApp.activate() は macOS 14 以降の
+        // 協調的アクティベーションで断られて裏に開くことがある。メニューが閉じてから、
+        // 他アプリの切り替えと同じ SkyLight 経由で自分自身を前面化する。
+        DispatchQueue.main.async {
+            window.makeKeyAndOrderFront(nil)
+            WindowActivator.bringSelfToFront(windowID: CGWindowID(window.windowNumber))
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                Perf.logger.info("settings opened: appActive=\(NSApp.isActive) key=\(window.isKeyWindow)")
+            }
+        }
     }
 
     // MARK: - 切り替え

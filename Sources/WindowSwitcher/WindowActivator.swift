@@ -27,6 +27,13 @@ enum WindowActivator {
         }
     }
 
+    /// 自分自身(設定画面)を前面化する
+    static func bringSelfToFront(windowID: CGWindowID) {
+        if !frontProcess(pid: getpid(), windowID: windowID) {
+            NSApp.activate()
+        }
+    }
+
     /// SkyLight で前面化する。使えなければ false。
     private static func frontProcess(pid: pid_t, windowID: CGWindowID?) -> Bool {
         guard let getPSN = PrivateAPI.getProcessForPID, let setFront = PrivateAPI.setFrontProcess else { return false }
