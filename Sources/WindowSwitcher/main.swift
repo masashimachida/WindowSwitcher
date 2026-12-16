@@ -11,8 +11,9 @@ let args = CommandLine.arguments
         let store = WindowStore(optionsProvider: { ListOptions(scope: .allSpaces, includeFullscreen: true) })
         let t0 = ContinuousClock.now
         store.start()
+        print("spaces: current=\(SpaceInfo.currentSpaceIDs().count) fullscreen=\(SpaceInfo.fullscreenSpaceIDs().count)")
         print("start:", ContinuousClock.now - t0)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        RunLoop.main.run(until: Date().addingTimeInterval( 3.0))
         for w in store.currentList() {
             print([w.windowID.map(String.init) ?? "-", String(w.pid), w.appName, w.title, w.statusLabel ?? ""].joined(separator: "\t"))
         }

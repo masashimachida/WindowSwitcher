@@ -41,6 +41,7 @@ final class WindowStore {
     static let messagingTimeout: Float = 0.1
 
     nonisolated private static let axQueue = DispatchQueue(label: "local.window-switcher.store", qos: .userInitiated)
+    nonisolated private static let scanQueue = DispatchQueue(label: "local.window-switcher.scan", qos: .utility)
 
     nonisolated private static let appNotifications = [
         kAXWindowCreatedNotification,
@@ -62,6 +63,7 @@ final class WindowStore {
     private var mru = MRUOrder<CGWindowID>()
     private var appMRU = MRUOrder<pid_t>()
     private var started = false
+    private var scanScheduled = false
 
     var onChange: (() -> Void)?
 
@@ -98,6 +100,7 @@ final class WindowStore {
 
         for app in NSWorkspace.shared.runningApplications { addApp(app, attempt: 0) }
         if let front = NSWorkspace.shared.frontmostApplication { appMRU.touch(front.processIdentifier) }
+        scheduleOtherSpaceScan()
     }
 
     func currentList() -> [WindowItem] {
@@ -172,6 +175,7 @@ final class WindowStore {
                 CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .commonModes)
                 // 監視開始前に見つけた窓にも窓単位の通知を張る
                 self.subscribeWindows(of: entry)
+                self.scheduleOtherSpaceScan()
             } else if attempt < 5 {
                 // 起動直後は AX が応答しないことがあるので少し待って再試行
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
@@ -222,6 +226,49 @@ final class WindowStore {
             if let alive { self.prune(alive: alive) }
             self.updateSpaces()
             self.onChange?()
+        }
+        scheduleOtherSpaceScan()
+    }
+
+    // MARK: - 別デスクトップの窓
+
+    /// 別デスクトップ(フルスクリーン含む)にあって AX で見えない窓を探す。
+    /// 要素 ID の総当たりで重いので、専用キューで行い、短時間の連続要求はまとめる。キー押下の経路では呼ばない。
+    private func scheduleOtherSpaceScan() {
+        guard PrivateAPI.createWithRemoteToken != nil, !scanScheduled else { return }
+        scanScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+            MainActor.assumeIsolated { self?.scanOtherSpaces() }
+        }
+    }
+
+    private func scanOtherSpaces() {
+        scanScheduled = false
+        let tracked = trackedWindowIDs
+        let pids = Set(apps.keys)
+        Self.scanQueue.async { [weak self] in
+            let current = SpaceInfo.currentSpaceIDs()
+            guard !current.isEmpty,
+                  let info = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] else { return }
+            var owner: [CGWindowID: pid_t] = [:]
+            for d in info {
+                guard (d[kCGWindowLayer as String] as? Int) == 0,
+                      let id = (d[kCGWindowNumber as String] as? NSNumber)?.uint32Value,
+                      let pid = (d[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
+                      pids.contains(pid), !tracked.contains(id) else { continue }
+                owner[id] = pid
+            }
+            var wanted: [pid_t: Set<CGWindowID>] = [:]
+            for (id, spaces) in SpaceInfo.spaces(of: Array(owner.keys)) where !spaces.isEmpty && spaces.isDisjoint(with: current) {
+                if let pid = owner[id] { wanted[pid, default: []].insert(id) }
+            }
+            for (pid, ids) in wanted {
+                let found = Box(value: RemoteWindowFinder.windows(pid: pid, wanted: ids))
+                guard !found.value.isEmpty else { continue }
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated { self?.addDiscovered(found.value, pid: pid) }
+                }
+            }
         }
     }
 
