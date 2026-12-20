@@ -27,7 +27,7 @@ struct SettingsView: View {
             Toggle("フルスクリーンアプリを含める", isOn: $settings.includeFullscreen)
                 .disabled(settings.scope == .allSpaces)
             Toggle("ウィンドウのないアプリを含める", isOn: $settings.includeWindowless)
-            Toggle("範囲外のウィンドウしかないアプリも、アプリ単位で出す", isOn: $settings.includeOutOfScopeApps)
+            Toggle("範囲外のウィンドウしかないアプリも 1 行で出す", isOn: $settings.includeOutOfScopeApps)
                 .disabled(settings.scope == .allSpaces)
                 .help("最小化・非表示・別デスクトップなど、一覧の範囲外のウィンドウしかないアプリを 1 行で出す")
             Toggle("ログイン時に起動", isOn: Binding(
@@ -36,7 +36,8 @@ struct SettingsView: View {
             ))
         }
         .padding(20)
-        .frame(width: 440)
+        // 幅を固定するとラベルや長い項目が左右で切れるため、中身に合わせる
+        .fixedSize()
     }
 }
 

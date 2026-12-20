@@ -139,8 +139,9 @@ private final class RowView: NSView {
     }
 
     var isSelected = false {
-        didSet { layer?.backgroundColor = isSelected ? NSColor.selectedContentBackgroundColor.cgColor : nil }
+        didSet { if isSelected != oldValue { applyColors() } }
     }
+    private var isDimmed = false
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -171,10 +172,20 @@ private final class RowView: NSView {
         appLabel.stringValue = item.appName
         titleLabel.stringValue = item.title
         statusLabel.stringValue = item.statusLabel ?? ""
-        let alpha: CGFloat = item.isDimmed ? 0.5 : 1
-        for v in [iconView, appLabel, titleLabel] as [NSView] { v.alphaValue = alpha }
-        statusLabel.textColor = .secondaryLabelColor
+        isDimmed = item.isDimmed
+        applyColors()
         needsLayout = true
+    }
+
+    /// 選択中はアクセント色の背景に白い文字(Finder などの選択行と同じ)。薄く表示する行も、選択中は読めるよう不透明にする
+    private func applyColors() {
+        layer?.backgroundColor = isSelected ? NSColor.selectedContentBackgroundColor.cgColor : nil
+        let text: NSColor = isSelected ? .alternateSelectedControlTextColor : .labelColor
+        appLabel.textColor = text
+        titleLabel.textColor = text
+        statusLabel.textColor = isSelected ? text.withAlphaComponent(0.8) : .secondaryLabelColor
+        let alpha: CGFloat = isDimmed && !isSelected ? 0.5 : 1
+        for v in [iconView, appLabel, titleLabel] as [NSView] { v.alphaValue = alpha }
     }
 
     override func layout() {
