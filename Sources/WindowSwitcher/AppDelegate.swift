@@ -109,7 +109,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func handle(_ input: KeyInput) {
         let t0 = ContinuousClock.now
         if !machine.isActive { currentItems = store.currentList() }
-        let action = machine.handle(input, itemCount: currentItems.count)
+        let action = machine.handle(input, itemCount: currentItems.count, hovered: panel.hoveredRow)
         switch action {
         case .none:
             break
@@ -119,7 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Perf.measure("show", since: t0)
         case .move(let selected):
             // 押した行が端で切れていてもスクロールしない。ボタンを離す前に行がマウスの下から逃げるため
-            if case .press = input { panel.select(selected, scrolls: false) } else { panel.select(selected) }
+            if case .press = input { panel.select(selected, byKey: false) } else { panel.select(selected) }
         case .commit(let index):
             panel.hide()
             hotkeys.setActive(false)
@@ -147,7 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         currentItems = r.items
         switch machine.listChanged(selected: r.selected, itemCount: r.items.count) {
         case .show(let selected):
-            panel.show(items: currentItems, selected: selected)
+            panel.update(items: currentItems, selected: selected)
         case .cancel:
             panel.hide()
             hotkeys.setActive(false)

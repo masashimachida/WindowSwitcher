@@ -4,7 +4,7 @@ public enum KeyInput: Equatable, Hashable, Sendable {
     /// マウスのボタンを行の上で押した(まだ切り替えない)
     case press(index: Int)
     case click(index: Int)
-    /// 選択中のウィンドウを閉じる(⌘W)/ アプリを終了する(⌘Q)
+    /// マウスを乗せている行(なければ選択中の行)のウィンドウを閉じる(⌘W)/ アプリを終了する(⌘Q)
     case closeWindow, quitApp
 
     /// 長押しのリピートを受け付けるか。閉じる・終了は 1 回の押下で 1 回だけにする。

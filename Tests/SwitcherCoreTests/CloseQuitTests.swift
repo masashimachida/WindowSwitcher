@@ -72,3 +72,21 @@ private func rows(_ ids: [UInt32]) -> [WindowItem] {
     #expect(run(1, gone: [3, 4]) == ([1, 2], 1))
     #expect(run(1, gone: [1, 2, 3, 4]) == ([], 0))
 }
+
+@Test func hoveredRowIsTheTargetOfCloseAndQuit() {
+    var sm = SwitchStateMachine()
+    _ = sm.handle(.trigger(shift: false), itemCount: 3)
+    do { let r = sm.handle(.closeWindow, itemCount: 3, hovered: 2); #expect(r == .close(index: 2)) }
+    do { let r = sm.handle(.quitApp, itemCount: 3, hovered: 0); #expect(r == .quit(index: 0)) }
+    do { let r = sm.handle(.closeWindow, itemCount: 3, hovered: nil); #expect(r == .close(index: 1)) }
+    do { let r = sm.handle(.closeWindow, itemCount: 3, hovered: 3); #expect(r == .none) }
+}
+
+/// 切り替え先は、マウスを乗せていても青い選択行のまま
+@Test func hoverDoesNotAffectSelectionOrCommit() {
+    var sm = SwitchStateMachine()
+    _ = sm.handle(.trigger(shift: false), itemCount: 3)
+    _ = sm.handle(.closeWindow, itemCount: 3, hovered: 2)
+    #expect(sm.selected == 1)
+    do { let r = sm.handle(.modifiersReleased, itemCount: 3, hovered: 2); #expect(r == .commit(index: 1)) }
+}

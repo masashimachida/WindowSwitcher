@@ -4,7 +4,7 @@ public func rowIndex(atY y: Double, rowHeight: Double, count: Int) -> Int? {
     return Int(y / rowHeight)
 }
 
-/// マウスを乗せている行。選択とは独立で、見た目だけに使う。
+/// マウスを乗せている行。選択とは独立で、⌘W / ⌘Q ではこの行を選択行より優先する。
 /// パネルが出た位置にたまたまマウスがあるだけでは反応せず、マウスが動いてから追いかける。
 public struct HoverTracker {
     public private(set) var row: Int?
@@ -21,6 +21,9 @@ public struct HoverTracker {
     public mutating func scrolled(rowUnderPointer row: Int?) {
         if hasMoved { self.row = row }
     }
+
+    /// キーで選択を動かしたとき。次にマウスが動くまでホバーを外す
+    public mutating func selectionMovedByKey() { reset() }
 
     public mutating func reset() { self = HoverTracker() }
 }

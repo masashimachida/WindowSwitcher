@@ -14,7 +14,8 @@ public struct SwitchStateMachine {
 
     public init() {}
 
-    public mutating func handle(_ input: KeyInput, itemCount: Int) -> SwitchAction {
+    /// hovered はマウスを乗せている行。⌘W / ⌘Q の対象だけに使い、選択や切り替え先には影響しない。
+    public mutating func handle(_ input: KeyInput, itemCount: Int, hovered: Int? = nil) -> SwitchAction {
         guard isActive else {
             guard case .trigger(let shift) = input, itemCount > 0 else { return .none }
             isActive = true
@@ -40,9 +41,11 @@ public struct SwitchStateMachine {
             selected = index
             return .move(selected: index)
         case .closeWindow:
-            return (0..<itemCount).contains(selected) ? .close(index: selected) : .none
+            let target = hovered ?? selected
+            return (0..<itemCount).contains(target) ? .close(index: target) : .none
         case .quitApp:
-            return (0..<itemCount).contains(selected) ? .quit(index: selected) : .none
+            let target = hovered ?? selected
+            return (0..<itemCount).contains(target) ? .quit(index: target) : .none
         case .other:
             return .none
         }
