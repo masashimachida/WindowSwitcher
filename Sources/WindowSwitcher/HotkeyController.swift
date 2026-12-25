@@ -4,13 +4,13 @@ import SwitcherCore
 
 /// ショートカットの監視。
 /// - 押下は EventTap で受けて飲み込む。切り替え直後の最初の押下で Carbon ホットキーが発火しないことがあるため
-/// - セキュア入力中は EventTap にキーが届かないので、Carbon ホットキーを予備として登録しておく(トリガーは常時、↑↓esc は切り替えモード中のみ)
+/// - セキュア入力中は EventTap にキーが届かないので、Carbon ホットキーを予備として登録しておく(トリガーは常時、↑↓esc と ⌘W ⌘Q は切り替えモード中のみ)
 /// - 両方から届いた同じ押下は InputDeduper で 1 回にまとめる
 /// - 修飾キーの解放は EventTap の flagsChanged と 10ms ポーリングの早い方で検知する
 @MainActor
 final class HotkeyController {
     private enum HotKeyID: UInt32 {
-        case trigger = 1, shiftTrigger, up, down, escape
+        case trigger = 1, shiftTrigger, up, down, escape, closeWindow, quitApp
         var input: KeyInput {
             switch self {
             case .trigger: return .trigger(shift: false)
@@ -18,6 +18,8 @@ final class HotkeyController {
             case .up: return .up
             case .down: return .down
             case .escape: return .escape
+            case .closeWindow: return .closeWindow
+            case .quitApp: return .quitApp
             }
         }
     }
@@ -79,6 +81,11 @@ final class HotkeyController {
             register(.up, keyCode: UInt32(kVK_UpArrow), mods: mods, into: &activeHotKeys)
             register(.down, keyCode: UInt32(kVK_DownArrow), mods: mods, into: &activeHotKeys)
             register(.escape, keyCode: UInt32(kVK_Escape), mods: mods, into: &activeHotKeys)
+            // W / Q 自体がトリガーのときは、トリガーを優先して登録しない
+            let commandMods = shortcut.modifiers.union(.command).carbonFlags
+            for (id, key) in [(HotKeyID.closeWindow, kVK_ANSI_W), (.quitApp, kVK_ANSI_Q)] where key != Int(shortcut.keyCode) {
+                register(id, keyCode: UInt32(key), mods: commandMods, into: &activeHotKeys)
+            }
             let timer = Timer(timeInterval: 0.01, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.pollModifiers() }
             }
@@ -94,6 +101,7 @@ final class HotkeyController {
     // MARK: - 入力
 
     private func emit(_ input: KeyInput, from source: InputSource, isRepeat: Bool) {
+        if isRepeat, !input.allowsRepeat { return }
         guard !isPaused, deduper.accept(input, from: source, at: .now, isRepeat: isRepeat) else { return }
         onInput(input)
     }

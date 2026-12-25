@@ -116,6 +116,12 @@ final class WindowStore {
         return buildList(windows: ws, windowlessApps: appMRU.sorted(windowless, id: \.pid), options: optionsProvider())
     }
 
+    /// 表示中の行がまだ存在するか。アプリ行はアプリが動いていれば存在とみなす。
+    func exists(_ item: WindowItem) -> Bool {
+        if let id = item.windowID { return windows[id] != nil }
+        return apps[item.pid] != nil
+    }
+
     func element(for windowID: CGWindowID) -> AXUIElement? {
         windows[windowID]?.element
     }

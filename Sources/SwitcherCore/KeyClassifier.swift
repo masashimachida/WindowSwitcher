@@ -4,9 +4,16 @@ public enum KeyInput: Equatable, Hashable, Sendable {
     /// マウスのボタンを行の上で押した(まだ切り替えない)
     case press(index: Int)
     case click(index: Int)
+    /// 選択中のウィンドウを閉じる(⌘W)/ アプリを終了する(⌘Q)
+    case closeWindow, quitApp
+
+    /// 長押しのリピートを受け付けるか。閉じる・終了は 1 回の押下で 1 回だけにする。
+    public var allowsRepeat: Bool { self != .closeWindow && self != .quitApp }
 }
 
 enum KeyCode {
+    static let q: UInt16 = 12
+    static let w: UInt16 = 13
     static let escape: UInt16 = 53
     static let down: UInt16 = 125
     static let up: UInt16 = 126
@@ -26,8 +33,15 @@ public func classify(keyCode: UInt16, modifiers: ModifierSet, shortcut: Shortcut
     case KeyCode.up: return .up
     case KeyCode.down: return .down
     case KeyCode.escape: return .escape
+    case KeyCode.w where isCommandOnly(modifiers, shortcut): return .closeWindow
+    case KeyCode.q where isCommandOnly(modifiers, shortcut): return .quitApp
     default: return .other
     }
+}
+
+/// 押したままのショートカットの修飾キーを除いて、⌘ だけが押されているか(⌘⇧Q などを除外する)
+private func isCommandOnly(_ modifiers: ModifierSet, _ shortcut: Shortcut) -> Bool {
+    modifiers.contains(.command) && modifiers.subtracting(shortcut.modifiers).subtracting(.command).isEmpty
 }
 
 /// 設定の修飾キーがすべて離れたら true

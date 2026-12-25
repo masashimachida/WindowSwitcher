@@ -57,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func startSwitching() {
+        store.onChange = { [unowned self] in self.removeGoneRows() }
         store.start()
         panel.onPress = { [unowned self] in self.handle(.press(index: $0)) }
         panel.onClick = { [unowned self] in self.handle(.click(index: $0)) }
@@ -130,6 +131,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .cancel:
             panel.hide()
             hotkeys.setActive(false)
+        case .close(let index):
+            guard let id = currentItems[index].windowID, let element = store.element(for: id) else { return }
+            WindowActivator.close(element)
+        case .quit(let index):
+            WindowActivator.quit(pid: currentItems[index].pid)
+        }
+    }
+
+    /// パネル表示中に閉じた窓・終了したアプリの行を除く。行の追加や並べ替えはしない。
+    private func removeGoneRows() {
+        guard machine.isActive else { return }
+        let r = removingGone(currentItems, selected: machine.selected, exists: store.exists)
+        guard r.items.count != currentItems.count else { return }
+        currentItems = r.items
+        switch machine.listChanged(selected: r.selected, itemCount: r.items.count) {
+        case .show(let selected):
+            panel.show(items: currentItems, selected: selected)
+        case .cancel:
+            panel.hide()
+            hotkeys.setActive(false)
+        default:
+            break
         }
     }
 
