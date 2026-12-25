@@ -58,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func startSwitching() {
         store.start()
+        panel.onPress = { [unowned self] in self.handle(.press(index: $0)) }
         panel.onClick = { [unowned self] in self.handle(.click(index: $0)) }
         panel.scale = settings.panelScale
         panel.prewarm(items: store.currentList())
@@ -116,7 +117,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             hotkeys.setActive(true)
             Perf.measure("show", since: t0)
         case .move(let selected):
-            panel.select(selected)
+            // 押した行が端で切れていてもスクロールしない。ボタンを離す前に行がマウスの下から逃げるため
+            if case .press = input { panel.select(selected, scrolls: false) } else { panel.select(selected) }
         case .commit(let index):
             panel.hide()
             hotkeys.setActive(false)

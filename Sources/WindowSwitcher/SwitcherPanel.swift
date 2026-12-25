@@ -24,7 +24,11 @@ final class SwitcherPanel {
     private var rows: [RowView] = []
     private var count = 0
     private var selected = 0
+    private var hover = HoverTracker()
 
+    /// 行の上でボタンを押したとき
+    var onPress: ((Int) -> Void)?
+    /// 押した行の上でボタンを離したとき
     var onClick: ((Int) -> Void)?
 
     init(icons: IconCache) {
@@ -56,14 +60,21 @@ final class SwitcherPanel {
         scroll.documentView = content
         scroll.autoresizingMask = [.width, .height]
         effect.addSubview(scroll)
+
+        content.onPointerMove = { [weak self] in self?.updateHover { $0.pointerMoved(to: $1) } }
+        content.onPointerExit = { [weak self] in self?.updateHover { hover, _ in hover.pointerMoved(to: nil) } }
+        scroll.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(didScroll), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
     }
 
     func show(items: [WindowItem], selected: Int) {
+        updateHover { hover, _ in hover.reset() }
         count = items.count
         while rows.count < count {
             let row = RowView(frame: .zero)
             row.scale = scale
             let index = rows.count
+            row.onPress = { [weak self] in self?.onPress?(index) }
             row.onClick = { [weak self] in self?.onClick?(index) }
             rows.append(row)
             content.addSubview(row)
@@ -101,16 +112,36 @@ final class SwitcherPanel {
         panel.alphaValue = 1
     }
 
-    func select(_ index: Int) {
+    func select(_ index: Int, scrolls: Bool = true) {
         guard index >= 0, index < count else { return }
         rows[selected].isSelected = false
         selected = index
         rows[selected].isSelected = true
-        scrollToSelected()
+        if scrolls { scrollToSelected() }
     }
 
     func hide() {
         panel.orderOut(nil)
+    }
+
+    // MARK: - ホバー
+
+    @objc private func didScroll() {
+        updateHover { $0.scrolled(rowUnderPointer: $1) }
+    }
+
+    private func updateHover(_ change: (inout HoverTracker, Int?) -> Void) {
+        let old = hover.row
+        change(&hover, rowUnderPointer())
+        guard hover.row != old else { return }
+        if let old, old < rows.count { rows[old].isHovered = false }
+        if let new = hover.row, new < rows.count { rows[new].isHovered = true }
+    }
+
+    private func rowUnderPointer() -> Int? {
+        let p = content.convert(panel.mouseLocationOutsideOfEventStream, from: nil)
+        guard content.visibleRect.contains(p) else { return nil }
+        return rowIndex(atY: p.y, rowHeight: rowHeight, count: count)
     }
 
     private func scrollToSelected() {
@@ -120,7 +151,21 @@ final class SwitcherPanel {
 }
 
 private final class FlippedView: NSView {
+    var onPointerMove: (() -> Void)?
+    var onPointerExit: (() -> Void)?
+
     override var isFlipped: Bool { true }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        // パネルはキーウィンドウにならず、アプリも前面に出ないため activeAlways が必要
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func mouseMoved(with event: NSEvent) { onPointerMove?() }
+    override func mouseExited(with event: NSEvent) { onPointerExit?() }
 }
 
 private final class RowView: NSView {
@@ -128,6 +173,7 @@ private final class RowView: NSView {
     private let appLabel = NSTextField(labelWithString: "")
     private let titleLabel = NSTextField(labelWithString: "")
     private let statusLabel = NSTextField(labelWithString: "")
+    var onPress: (() -> Void)?
     var onClick: (() -> Void)?
 
     var scale: CGFloat = 1 {
@@ -140,6 +186,9 @@ private final class RowView: NSView {
 
     var isSelected = false {
         didSet { if isSelected != oldValue { applyColors() } }
+    }
+    var isHovered = false {
+        didSet { if isHovered != oldValue { applyColors() } }
     }
     private var isDimmed = false
 
@@ -179,7 +228,14 @@ private final class RowView: NSView {
 
     /// 選択中はアクセント色の背景に白い文字(Finder などの選択行と同じ)。薄く表示する行も、選択中は読めるよう不透明にする
     private func applyColors() {
-        layer?.backgroundColor = isSelected ? NSColor.selectedContentBackgroundColor.cgColor : nil
+        // cgColor は変換した時点の外観で固定されるため、このビューの外観(ライト / ダーク)で変換する
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            if isSelected {
+                layer?.backgroundColor = NSColor.selectedContentBackgroundColor.cgColor
+            } else {
+                layer?.backgroundColor = isHovered ? NSColor.labelColor.withAlphaComponent(0.1).cgColor : nil
+            }
+        }
         let text: NSColor = isSelected ? .alternateSelectedControlTextColor : .labelColor
         appLabel.textColor = text
         titleLabel.textColor = text
@@ -207,5 +263,10 @@ private final class RowView: NSView {
         statusLabel.frame = NSRect(x: bounds.width - statusWidth - inset, y: textY, width: statusWidth, height: textH)
     }
 
-    override func mouseDown(with event: NSEvent) { onClick?() }
+    override func mouseDown(with event: NSEvent) { onPress?() }
+
+    /// 行の外で離したら切り替えない(ボタンと同じ)
+    override func mouseUp(with event: NSEvent) {
+        if bounds.contains(convert(event.locationInWindow, from: nil)) { onClick?() }
+    }
 }
