@@ -68,3 +68,24 @@ import Testing
     #expect(sm.isActive)
     #expect(sm.selected == 1)
 }
+
+@Test func pressSelectsWithoutCommitting() {
+    var sm = SwitchStateMachine()
+    _ = sm.handle(.trigger(shift: false), itemCount: 3)
+    do { let r = sm.handle(.press(index: 2), itemCount: 3); #expect(r == .move(selected: 2)) }
+    #expect(sm.isActive)
+    do { let r = sm.handle(.modifiersReleased, itemCount: 3); #expect(r == .commit(index: 2)) }
+}
+
+@Test func pressOutsideListIsIgnored() {
+    var sm = SwitchStateMachine()
+    _ = sm.handle(.trigger(shift: false), itemCount: 3)
+    do { let r = sm.handle(.press(index: 3), itemCount: 3); #expect(r == .none) }
+    #expect(sm.selected == 1)
+}
+
+@Test func pressWhileInactiveIsIgnored() {
+    var sm = SwitchStateMachine()
+    do { let r = sm.handle(.press(index: 0), itemCount: 3); #expect(r == .none) }
+    #expect(!sm.isActive)
+}

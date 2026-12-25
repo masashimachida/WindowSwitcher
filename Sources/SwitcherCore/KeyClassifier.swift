@@ -1,6 +1,8 @@
 public enum KeyInput: Equatable, Hashable, Sendable {
     case trigger(shift: Bool)
     case up, down, escape, modifiersReleased, other
+    /// マウスのボタンを行の上で押した(まだ切り替えない)
+    case press(index: Int)
     case click(index: Int)
 }
 

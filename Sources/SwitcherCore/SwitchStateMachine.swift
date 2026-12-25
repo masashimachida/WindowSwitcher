@@ -33,6 +33,10 @@ public struct SwitchStateMachine {
         case .click(let index):
             isActive = false
             return .commit(index: index)
+        case .press(let index):
+            guard (0..<itemCount).contains(index) else { return .none }
+            selected = index
+            return .move(selected: index)
         case .other:
             return .none
         }
