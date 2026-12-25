@@ -45,3 +45,15 @@ import Testing
     h.scrolled(rowUnderPointer: 1)
     #expect(h.row == nil)
 }
+
+/// キーで選択を動かしたらホバーを外し、その後のスクロールでも復活させない(⌘W / ⌘Q の対象を選択行に戻す)
+@Test func keyboardMoveClearsHoverUntilPointerMoves() {
+    var h = HoverTracker()
+    h.pointerMoved(to: 1)
+    h.selectionMovedByKey()
+    #expect(h.row == nil)
+    h.scrolled(rowUnderPointer: 1)
+    #expect(h.row == nil)
+    h.pointerMoved(to: 2)
+    #expect(h.row == 2)
+}

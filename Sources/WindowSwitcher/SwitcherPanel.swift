@@ -26,6 +26,9 @@ final class SwitcherPanel {
     private var selected = 0
     private var hover = HoverTracker()
 
+    /// マウスを乗せて色が付いている行
+    var hoveredRow: Int? { hover.row }
+
     /// 行の上でボタンを押したとき
     var onPress: ((Int) -> Void)?
     /// 押した行の上でボタンを離したとき
@@ -69,6 +72,33 @@ final class SwitcherPanel {
 
     func show(items: [WindowItem], selected: Int) {
         updateHover { hover, _ in hover.reset() }
+        layoutRows(items)
+
+        let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
+        let vf = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let height = panelHeight(in: vf)
+        setPanelFrame(NSRect(x: vf.midX - width / 2, y: vf.midY - height / 2, width: width, height: height))
+
+        markSelected(selected)
+        scrollToSelected()
+        panel.orderFrontRegardless()
+        panel.display()
+    }
+
+    /// 表示中に行が減ったときの差し替え。続けて閉じられるよう、上端を固定して次の行をマウスの下に詰める。
+    func update(items: [WindowItem], selected: Int) {
+        layoutRows(items)
+        let vf = (panel.screen ?? NSScreen.main)?.visibleFrame ?? panel.frame
+        let height = panelHeight(in: vf)
+        setPanelFrame(NSRect(x: panel.frame.minX, y: panel.frame.maxY - height, width: width, height: height))
+        markSelected(selected)
+        updateHover { $0.scrolled(rowUnderPointer: $1) }
+        // マウスで操作している間は、行がマウスの下から逃げないようスクロールしない
+        if hover.row == nil { scrollToSelected() }
+        panel.display()
+    }
+
+    private func layoutRows(_ items: [WindowItem]) {
         count = items.count
         while rows.count < count {
             let row = RowView(frame: .zero)
@@ -87,18 +117,20 @@ final class SwitcherPanel {
             row.configure(items[i], icon: icons.icon(for: items[i].pid))
         }
         content.frame = NSRect(x: 0, y: 0, width: rowWidth, height: CGFloat(count) * rowHeight)
+    }
 
-        let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
-        let vf = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let height = min(CGFloat(count) * rowHeight + padding * 2, vf.height * 0.8)
-        panel.setFrame(NSRect(x: vf.midX - width / 2, y: vf.midY - height / 2, width: width, height: height), display: false)
-        scroll.frame = NSRect(x: padding, y: padding, width: rowWidth, height: height - padding * 2)
+    private func panelHeight(in visibleFrame: NSRect) -> CGFloat {
+        min(CGFloat(count) * rowHeight + padding * 2, visibleFrame.height * 0.8)
+    }
 
-        self.selected = min(selected, max(count - 1, 0))
-        for i in 0..<count { rows[i].isSelected = i == self.selected }
-        scrollToSelected()
-        panel.orderFrontRegardless()
-        panel.display()
+    private func setPanelFrame(_ frame: NSRect) {
+        panel.setFrame(frame, display: false)
+        scroll.frame = NSRect(x: padding, y: padding, width: frame.width - padding * 2, height: frame.height - padding * 2)
+    }
+
+    private func markSelected(_ index: Int) {
+        selected = min(index, max(count - 1, 0))
+        for i in 0..<count { rows[i].isSelected = i == selected }
     }
 
     /// 初回表示はウィンドウのバッキングストア生成などで 60ms 前後かかる。起動時に透明で 1 度表示して済ませておく。
@@ -112,12 +144,14 @@ final class SwitcherPanel {
         panel.alphaValue = 1
     }
 
-    func select(_ index: Int, scrolls: Bool = true) {
+    /// byKey: キー操作での移動。ホバーを外し、選択行が見えるようスクロールする
+    func select(_ index: Int, byKey: Bool = true) {
         guard index >= 0, index < count else { return }
+        if byKey { updateHover { hover, _ in hover.selectionMovedByKey() } }
         rows[selected].isSelected = false
         selected = index
         rows[selected].isSelected = true
-        if scrolls { scrollToSelected() }
+        if byKey { scrollToSelected() }
     }
 
     func hide() {

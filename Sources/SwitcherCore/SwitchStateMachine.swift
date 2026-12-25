@@ -4,6 +4,8 @@ public enum SwitchAction: Equatable, Sendable {
     case move(selected: Int)
     case commit(index: Int)
     case cancel
+    case close(index: Int)
+    case quit(index: Int)
 }
 
 public struct SwitchStateMachine {
@@ -12,7 +14,8 @@ public struct SwitchStateMachine {
 
     public init() {}
 
-    public mutating func handle(_ input: KeyInput, itemCount: Int) -> SwitchAction {
+    /// hovered はマウスを乗せている行。⌘W / ⌘Q の対象だけに使い、選択や切り替え先には影響しない。
+    public mutating func handle(_ input: KeyInput, itemCount: Int, hovered: Int? = nil) -> SwitchAction {
         guard isActive else {
             guard case .trigger(let shift) = input, itemCount > 0 else { return .none }
             isActive = true
@@ -37,9 +40,26 @@ public struct SwitchStateMachine {
             guard (0..<itemCount).contains(index) else { return .none }
             selected = index
             return .move(selected: index)
+        case .closeWindow:
+            let target = hovered ?? selected
+            return (0..<itemCount).contains(target) ? .close(index: target) : .none
+        case .quitApp:
+            let target = hovered ?? selected
+            return (0..<itemCount).contains(target) ? .quit(index: target) : .none
         case .other:
             return .none
         }
+    }
+
+    /// 表示中に一覧の行が減ったとき。空になったら閉じる。
+    public mutating func listChanged(selected: Int, itemCount: Int) -> SwitchAction {
+        guard isActive else { return .none }
+        guard itemCount > 0 else {
+            isActive = false
+            return .cancel
+        }
+        self.selected = min(max(selected, 0), itemCount - 1)
+        return .show(selected: self.selected)
     }
 
     private mutating func move(by delta: Int, count: Int) -> SwitchAction {

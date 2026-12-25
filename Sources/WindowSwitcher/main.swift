@@ -3,7 +3,7 @@ import SwitcherCore
 
 let args = CommandLine.arguments
 
-/// デバッグ用 CLI: --dump-windows
+/// デバッグ用 CLI: --dump-windows / --activate <windowID> / --close <windowID> / --quit <pid> / --demo-panel / --native-status
 @MainActor func runDebugCommand() -> Bool {
     if args.contains("--dump-windows") {
         print("private API:", PrivateAPI.availability().filter { !$0.value }.keys.sorted().joined(separator: ", ").ifEmpty("all available"))
@@ -31,6 +31,25 @@ let args = CommandLine.arguments
         WindowActivator.activate(item, element: store.element(for: id))
         print("activate:", ContinuousClock.now - t0)
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        return true
+    }
+    // 閉じる・終了を実行し、一覧から行が消えたか(exists)を表示する
+    if let i = args.firstIndex(where: { $0 == "--close" || $0 == "--quit" }), i + 1 < args.count, let n = UInt32(args[i + 1]) {
+        let store = WindowStore(optionsProvider: { ListOptions(scope: .allSpaces, includeFullscreen: true) })
+        store.start()
+        RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+        let closing = args[i] == "--close"
+        guard let item = store.currentList().first(where: { closing ? $0.windowID == n : $0.pid == Int32(n) }) else {
+            print("\(n) not found")
+            return true
+        }
+        if closing {
+            if let element = store.element(for: n) { WindowActivator.close(element) }
+        } else {
+            WindowActivator.quit(pid: item.pid)
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+        print("exists:", store.exists(item))
         return true
     }
     if args.contains("--demo-panel") {

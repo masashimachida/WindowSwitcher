@@ -27,6 +27,20 @@ enum WindowActivator {
         }
     }
 
+    /// 窓の閉じるボタンを押す。保存確認などで閉じないことがあるので、一覧からは消滅の通知を受けて消す。
+    static func close(_ element: AXUIElement) {
+        axQueue.async {
+            guard let button = element.element(kAXCloseButtonAttribute) else { return }
+            _ = AXUIElementPerformAction(button, kAXPressAction as CFString)
+        }
+    }
+
+    /// アプリを通常終了する(強制終了はしない)。Finder は対象外。
+    static func quit(pid: pid_t) {
+        guard let app = NSRunningApplication(processIdentifier: pid), app.bundleIdentifier != "com.apple.finder" else { return }
+        app.terminate()
+    }
+
     /// 自分自身(設定画面)を前面化する
     static func bringSelfToFront(windowID: CGWindowID) {
         if !frontProcess(pid: getpid(), windowID: windowID) {

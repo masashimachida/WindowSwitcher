@@ -97,3 +97,12 @@ private func isIncluded(_ w: WindowItem, _ o: ListOptions) -> Bool {
     case .allSpaces: return true
     }
 }
+
+/// 表示中の一覧から、なくなった行だけを除く(並び順は変えない)。
+/// 選択は同じ行を追い、選択行が消えたら次の行、次がなければ末尾にする。
+public func removingGone(_ items: [WindowItem], selected: Int, exists: (WindowItem) -> Bool) -> (items: [WindowItem], selected: Int) {
+    let alive = items.map(exists)
+    let remaining = zip(items, alive).filter(\.1).map(\.0)
+    let before = alive.prefix(max(selected, 0)).filter { $0 }.count
+    return (remaining, max(0, min(before, remaining.count - 1)))
+}
