@@ -325,12 +325,21 @@ final class WindowStore {
         subscribe(obs, windows.values.filter { $0.item.pid == pid }.map(\.element))
     }
 
-    /// 窓単位の通知を張る(AX 呼び出しなのでバックグラウンドで)
+    /// 窓単位の通知を張る(AX 呼び出しなのでバックグラウンドで)。
+    /// すぐ消えるポップアップなどは、通知を張る前に消えていて破棄通知が届かない。CGWindowList には残ることがあり
+    /// prune でも消えないので、張った後に要素がまだ有効かを確かめ、無効なら一覧から外す。
     private func subscribe(_ obs: AXObserver, _ elements: [AXUIElement]) {
         let job = Box(value: (obs, elements, Unmanaged.passUnretained(self).toOpaque()))
-        Self.axQueue.async {
+        background({ () -> [AXUIElement] in
             let (obs, elements, refcon) = job.value
             for el in elements { _ = Self.subscribe(obs, el, Self.windowNotifications, refcon: refcon) }
+            return elements.filter(\.isInvalid)
+        }) { [weak self] gone in
+            guard let self, !gone.isEmpty else { return }
+            for el in gone {
+                if let id = self.windowID(matching: el) { self.removeWindow(id) }
+            }
+            self.onChange?()
         }
     }
 

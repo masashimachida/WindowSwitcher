@@ -39,6 +39,12 @@ extension AXUIElement {
         return f(self, &id) == .success && id != 0 ? id : nil
     }
 
+    /// 指している UI がもう存在しないか。応答待ちの時間切れなど、ほかのエラーは無効とみなさない。
+    var isInvalid: Bool {
+        var v: CFTypeRef?
+        return AXUIElementCopyAttributeValue(self, kAXRoleAttribute as CFString, &v) == .invalidUIElement
+    }
+
     var pid: pid_t? {
         var p: pid_t = 0
         return AXUIElementGetPid(self, &p) == .success ? p : nil
